@@ -35,5 +35,3 @@ export const PRODUCT_CATEGORIES = [
 ] as const
 
 export type ProductCategory = typeof PRODUCT_CATEGORIES[number]
-
-

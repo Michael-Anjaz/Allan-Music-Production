@@ -1,22 +1,51 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 
+export const dynamic = 'force-dynamic'
+
 export default async function AdminDashboard() {
   const supabase = createClient()
 
-  const [{ count: totalProducts }, { count: totalTestimonials }, { count: activeProducts }] = await Promise.all([
-    supabase.from('products').select('*', { count: 'exact', head: true }),
-    supabase.from('testimonials').select('*', { count: 'exact', head: true }),
-    supabase.from('products').select('*', { count: 'exact', head: true }).eq('is_active', true),
+  const [
+    { count: totalProducts },
+    { count: totalTestimonials },
+    { count: activeProducts }
+  ] = await Promise.all([
+    supabase
+      .from('products')
+      .select('*', { count: 'exact', head: true }),
+
+    supabase
+      .from('testimonials')
+      .select('*', { count: 'exact', head: true }),
+
+    supabase
+      .from('products')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_active', true),
   ])
 
-  const { data: recentProducts } = await supabase
+  const { data: recentProducts, error } = await supabase
     .from('products')
-    .select('*')
-    .order('created_at', { ascending: false })
+    .select(`
+      id,
+      name,
+      category,
+      price,
+      is_active,
+      created_at
+    `)
+    .order('created_at', {
+      ascending: false,
+    })
     .limit(5)
 
-  const fmt = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
+  if (error) {
+    console.error(error)
+  }
+
+  const fmt = (n: number) =>
+    'Rp ' + n.toLocaleString('id-ID')
 
   return (
     <>
@@ -101,18 +130,58 @@ export default async function AdminDashboard() {
               </tr>
             </thead>
             <tbody>
-              {(recentProducts || []).map((p: any) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td style={{ color: 'var(--gray-600)', fontSize: 13 }}>{p.category}</td>
-                  <td style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>{fmt(p.price)}</td>
-                  <td>
-                    <span className={`status-badge ${p.is_active ? 'status-active' : 'status-inactive'}`}>
-                      {p.is_active ? 'Active' : 'Inactive'}
-                    </span>
+              {!recentProducts || recentProducts.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    style={{
+                      textAlign: 'center',
+                      padding: '40px',
+                      color: 'var(--gray-600)',
+                    }}
+                  >
+                    Belum ada produk
                   </td>
                 </tr>
-              ))}
+              ) : (
+                recentProducts.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+
+                    <td
+                      style={{
+                        color: 'var(--gray-600)',
+                        fontSize: 13,
+                      }}
+                    >
+                      {p.category}
+                    </td>
+
+                    <td
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 16,
+                      }}
+                    >
+                      {fmt(p.price)}
+                    </td>
+
+                    <td>
+                      <span
+                        className={`status-badge ${
+                          p.is_active
+                            ? 'status-active'
+                            : 'status-inactive'
+                        }`}
+                      >
+                        {p.is_active
+                          ? 'Active'
+                          : 'Inactive'}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
