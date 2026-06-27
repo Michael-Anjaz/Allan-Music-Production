@@ -1,11 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
-export default function RegisterPage() {
+function RegisterContent() {
   const [form, setForm] = useState({ nama: '', email: '', kata_sandi: '', konfirmasi: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -88,52 +88,28 @@ export default function RegisterPage() {
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label">Nama Lengkap</label>
-              <input
-                className="form-input"
-                type="text"
-                placeholder="Nama Anda"
-                value={form.nama}
-                onChange={e => setForm(f => ({ ...f, nama: e.target.value }))}
-                required
-              />
+              <input className="form-input" type="text" placeholder="Nama Anda"
+                value={form.nama} onChange={e => setForm(f => ({ ...f, nama: e.target.value }))}
+                required />
             </div>
             <div className="form-group">
               <label className="form-label">Email</label>
-              <input
-                className="form-input"
-                type="email"
-                placeholder="email@contoh.com"
-                value={form.email}
-                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                required
-                autoComplete="email"
-              />
+              <input className="form-input" type="email" placeholder="email@contoh.com"
+                value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                required autoComplete="email" />
             </div>
             <div className="form-group">
               <label className="form-label">Kata Sandi</label>
-              <input
-                className="form-input"
-                type="password"
-                placeholder="Min. 6 karakter"
-                value={form.kata_sandi}
-                onChange={e => setForm(f => ({ ...f, kata_sandi: e.target.value }))}
-                required
-                minLength={6}
-                autoComplete="new-password"
-              />
+              <input className="form-input" type="password" placeholder="Min. 6 karakter"
+                value={form.kata_sandi} onChange={e => setForm(f => ({ ...f, kata_sandi: e.target.value }))}
+                required minLength={6} autoComplete="new-password" />
               <div className="hint">Minimal 6 karakter</div>
             </div>
             <div className="form-group">
               <label className="form-label">Konfirmasi Kata Sandi</label>
-              <input
-                className="form-input"
-                type="password"
-                placeholder="Ulangi kata sandi"
-                value={form.konfirmasi}
-                onChange={e => setForm(f => ({ ...f, konfirmasi: e.target.value }))}
-                required
-                autoComplete="new-password"
-              />
+              <input className="form-input" type="password" placeholder="Ulangi kata sandi"
+                value={form.konfirmasi} onChange={e => setForm(f => ({ ...f, konfirmasi: e.target.value }))}
+                required autoComplete="new-password" />
             </div>
 
             <button type="submit" className="btn-submit" disabled={loading}>
@@ -148,5 +124,21 @@ export default function RegisterPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense fallback={
+      <div className="auth-page">
+        <div className="auth-card">
+          <div className="auth-body">
+            <div className="auth-title">Memuat...</div>
+          </div>
+        </div>
+      </div>
+    }>
+      <RegisterContent />
+    </Suspense>
   )
 }

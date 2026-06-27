@@ -1,11 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
-export default function LoginPage() {
+function LoginContent() {
   const [form, setForm] = useState({ email: '', kata_sandi: '' })
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
@@ -42,9 +42,7 @@ export default function LoginPage() {
 
       if (data?.session) {
         setDebugInfo('✅ Session dapat! User: ' + data.session.user.email + ' — Mengalihkan ke ' + redirect)
-        setTimeout(() => {
-          window.location.replace(redirect)
-        }, 500)
+        setTimeout(() => { window.location.replace(redirect) }, 500)
       } else {
         setDebugInfo('⚠️ Login berhasil tapi session null')
         setError('Session tidak ditemukan. Coba lagi.')
@@ -60,14 +58,12 @@ export default function LoginPage() {
   const handleGoogle = async () => {
     setGoogleLoading(true)
     setError('')
-
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/auth/callback?redirect=${encodeURIComponent(redirect)}`,
       },
     })
-
     if (error) {
       setError('Gagal login dengan Google: ' + error.message)
       setGoogleLoading(false)
@@ -85,33 +81,20 @@ export default function LoginPage() {
         <div className="auth-body">
           <div className="auth-title">Masuk</div>
 
-          {error && (
-            <div className="error-msg" style={{ lineHeight: 1.6 }}>{error}</div>
-          )}
+          {error && <div className="error-msg" style={{ lineHeight: 1.6 }}>{error}</div>}
 
-          {/* Debug info - tampil sementara untuk troubleshooting */}
           {debugInfo && (
             <div style={{
-              padding: '10px 14px',
-              background: '#e3f2fd',
-              border: '1px solid #90caf9',
-              color: '#1565c0',
-              fontSize: 12,
-              marginBottom: 16,
-              fontFamily: 'monospace',
-              wordBreak: 'break-all',
-              lineHeight: 1.5,
+              padding: '10px 14px', background: '#e3f2fd',
+              border: '1px solid #90caf9', color: '#1565c0',
+              fontSize: 12, marginBottom: 16, fontFamily: 'monospace',
+              wordBreak: 'break-all', lineHeight: 1.5,
             }}>
               {debugInfo}
             </div>
           )}
 
-          {/* Google Login */}
-          <button
-            className="btn-google"
-            onClick={handleGoogle}
-            disabled={googleLoading || loading}
-          >
+          <button className="btn-google" onClick={handleGoogle} disabled={googleLoading || loading}>
             {googleLoading ? (
               <span>Menghubungkan ke Google...</span>
             ) : (
@@ -132,27 +115,15 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label">Email</label>
-              <input
-                className="form-input"
-                type="email"
-                placeholder="email@contoh.com"
-                value={form.email}
-                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                required
-                autoComplete="email"
-              />
+              <input className="form-input" type="email" placeholder="email@contoh.com"
+                value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                required autoComplete="email" />
             </div>
             <div className="form-group">
               <label className="form-label">Kata Sandi</label>
-              <input
-                className="form-input"
-                type="password"
-                placeholder="••••••••"
-                value={form.kata_sandi}
-                onChange={e => setForm(f => ({ ...f, kata_sandi: e.target.value }))}
-                required
-                autoComplete="current-password"
-              />
+              <input className="form-input" type="password" placeholder="••••••••"
+                value={form.kata_sandi} onChange={e => setForm(f => ({ ...f, kata_sandi: e.target.value }))}
+                required autoComplete="current-password" />
             </div>
             <button type="submit" className="btn-submit" disabled={loading || googleLoading}>
               {loading ? 'Memproses...' : 'Masuk'}
@@ -161,12 +132,26 @@ export default function LoginPage() {
 
           <div className="auth-footer">
             Belum punya akun?{' '}
-            <Link href={`/auth/register?redirect=${encodeURIComponent(redirect)}`}>
-              Daftar sekarang
-            </Link>
+            <Link href={`/auth/register?redirect=${encodeURIComponent(redirect)}`}>Daftar sekarang</Link>
           </div>
         </div>
       </div>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <div className="auth-page">
+        <div className="auth-card">
+          <div className="auth-body">
+            <div className="auth-title">Memuat...</div>
+          </div>
+        </div>
+      </div>
+    }>
+      <LoginContent />
+    </Suspense>
   )
 }
