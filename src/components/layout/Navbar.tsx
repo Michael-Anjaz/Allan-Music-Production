@@ -1,30 +1,32 @@
 'use client'
-
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useCart } from '@/lib/CartContext'
+import CartDrawer from '@/components/ui/CartDrawer'
 import { createClient } from '@/lib/supabase/client'
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dark, setDark] = useState(false)
+  const [cartOpen, setCartOpen] = useState(false)
   const [user, setUser] = useState<any>(null)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const { totalItems } = useCart()
   const router = useRouter()
   const supabase = createClient()
 
+  // Scroll handler
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 10)
     window.addEventListener('scroll', handler)
     return () => window.removeEventListener('scroll', handler)
   }, [])
 
+  // Auth listener
   useEffect(() => {
-    // Load user
     supabase.auth.getUser().then(({ data }) => setUser(data.user))
-
-    // Listen to auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null)
     })
@@ -60,6 +62,48 @@ export default function Navbar() {
 
   return (
     <>
+      <style>{`
+        .cart-icon-btn {
+          position: relative;
+          background: none;
+          border: none;
+          cursor: pointer;
+          padding: 6px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: inherit;
+          transition: opacity 0.2s;
+          flex-shrink: 0;
+        }
+        .cart-icon-btn:hover { opacity: 0.7; }
+        .cart-icon-svg {
+          width: 22px;
+          height: 22px;
+          stroke: currentColor;
+          fill: none;
+          stroke-width: 1.8;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+        }
+        .cart-badge {
+          position: absolute;
+          top: 0px;
+          right: 0px;
+          background: var(--gold);
+          color: #0D0D0D;
+          font-size: 10px;
+          font-weight: 700;
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+          pointer-events: none;
+        }
+      `}</style>
 
       <nav className={`navbar ${scrolled ? 'scrolled' : ''}`}>
 
@@ -83,6 +127,23 @@ export default function Navbar() {
               <li><Link href="/orders" onClick={() => setMenuOpen(false)} style={{ color: dark ? '#FAFAF8' : '' }}>Pesanan</Link></li>
             )}
           </ul>
+
+          {/* Cart Icon */}
+          <button
+            className="cart-icon-btn"
+            onClick={() => setCartOpen(true)}
+            aria-label="Buka keranjang belanja"
+            style={{ color: dark ? '#FAFAF8' : '#0D0D0D' }}
+          >
+            <svg className="cart-icon-svg" viewBox="0 0 24 24">
+              <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z" />
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <path d="M16 10a4 4 0 01-8 0" />
+            </svg>
+            {totalItems > 0 && (
+              <span className="cart-badge">{totalItems > 9 ? '9+' : totalItems}</span>
+            )}
+          </button>
 
           {/* Dark mode toggle */}
           <button
@@ -146,6 +207,9 @@ export default function Navbar() {
           </button>
         </div>
       </nav>
+
+      {/* Cart Drawer */}
+      {cartOpen && <CartDrawer onClose={() => setCartOpen(false)} />}
     </>
   )
 }
