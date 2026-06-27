@@ -73,6 +73,9 @@ export interface Product {
   emoji: string
   image_url: string | null
   preview_audio_url: string | null
+  bpm: number | null       
+  audio_key: string | null 
+  duration: string | null  
   is_active: boolean
   created_at: string
   updated_at: string
