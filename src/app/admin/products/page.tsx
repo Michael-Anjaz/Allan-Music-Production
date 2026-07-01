@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Product } from '@/lib/types'
@@ -395,6 +396,13 @@ export default function AdminProductsPage() {
                   </td>
                   <td>
                     <button className="action-btn" onClick={() => handleEdit(p)}>Edit</button>
+                    <Link 
+                      href={`/admin/products/${p.id}`}
+                      className="action-btn"
+                      style={{ textDecoration: 'none', display: 'inline-block' }}
+                    >
+                      Edit Detail
+                    </Link>
                     <button className="action-btn delete" onClick={() => handleDelete(p.id, p.name)}>Hapus</button>
                   </td>
                 </tr>
