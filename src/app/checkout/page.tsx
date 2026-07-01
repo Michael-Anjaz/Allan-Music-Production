@@ -94,14 +94,15 @@ export default function CheckoutPage() {
         .getPublicUrl(uploadData.path)
 
       // 2. Buat order di tabel `orders`
+      // Catatan: tabel `orders` tidak punya kolom `payment_method` — metode
+      // pembayaran (QRIS/Transfer) hanya dipakai di UI dan tidak disimpan.
       const { data: order, error: orderError } = await supabase
         .from('orders')
         .insert({
-          user_id:        user.id,
-          total_price:    totalPrice,
-          status:         'menunggu_konfirmasi',
-          payment_method: paymentMethod,
-          proof_url:      publicUrl,
+          user_id:            user.id,
+          total_amount:       totalPrice,
+          status:             'menunggu_konfirmasi',
+          payment_proof_url:  publicUrl,
         })
         .select()
         .single()
@@ -109,13 +110,13 @@ export default function CheckoutPage() {
       if (orderError || !order) throw new Error('Gagal membuat order: ' + orderError?.message)
 
       // 3. Insert order_items — harga di-snapshot supaya perubahan harga di masa depan
-      //    tidak mengubah histori pesanan yang sudah ada
+      //    tidak mengubah histori pesanan yang sudah ada.
+      // Catatan: tabel `order_items` tidak punya kolom lisensi tersendiri,
+      // jadi nama lisensi digabung ke dalam `product_name` supaya tetap terlihat.
       const orderItems = items.map(({ product, license }) => ({
         order_id:     order.id,
         product_id:   product.id,
-        license_id:   license?.id   ?? null,
-        product_name: product.name,
-        license_name: license?.name ?? null,
+        product_name: license ? `${product.name} — ${license.name}` : product.name,
         price:        product.price + (license?.price ?? 0),
       }))
 

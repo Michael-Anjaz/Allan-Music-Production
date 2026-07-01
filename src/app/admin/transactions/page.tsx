@@ -6,19 +6,16 @@ import { createClient } from '@/lib/supabase/client'
 interface OrderItem {
   id: string
   product_id: string | null
-  license_id: string | null
   product_name: string
-  license_name: string | null
   price: number
 }
 
 interface Order {
   id: string
   user_id: string
-  total_price: number
+  total_amount: number
   status: string
-  payment_method: string | null
-  proof_url: string | null
+  payment_proof_url: string | null
   created_at: string
   order_items?: OrderItem[]
 }
@@ -37,11 +34,6 @@ const STATUS_STYLE: Record<string, { bg: string; color: string; border: string }
   dikonfirmasi:         { bg: '#e3f2fd', color: '#1565c0', border: '#90caf9' },
   ditolak:              { bg: '#fce4ec', color: '#c62828', border: '#f48fb1' },
   selesai:              { bg: '#e8f5e9', color: '#2e7d32', border: '#a5d6a7' },
-}
-
-const PAYMENT_LABEL: Record<string, string> = {
-  qris: 'QRIS',
-  transfer: 'Transfer Bank',
 }
 
 const fmt = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
@@ -69,8 +61,8 @@ export default function AdminTransactionsPage() {
     const { data, error } = await supabase
       .from('orders')
       .select(`
-        id, user_id, total_price, status, payment_method, proof_url, created_at,
-        order_items ( id, product_id, license_id, product_name, license_name, price )
+        id, user_id, total_amount, status, payment_proof_url, created_at,
+        order_items ( id, product_id, product_name, price )
       `)
       .order('created_at', { ascending: false })
 
@@ -133,7 +125,7 @@ export default function AdminTransactionsPage() {
   // "Confirmed revenue" = pesanan yang pembayarannya sudah dikonfirmasi admin
   // (dikonfirmasi) atau sudah selesai diproses (selesai).
   const isPaid = (status: string) => status === 'dikonfirmasi' || status === 'selesai'
-  const totalRevenue = orders.filter(o => isPaid(o.status)).reduce((s, o) => s + Number(o.total_price), 0)
+  const totalRevenue = orders.filter(o => isPaid(o.status)).reduce((s, o) => s + Number(o.total_amount), 0)
   const paidCount = orders.filter(o => isPaid(o.status)).length
 
   const StatusBadge = ({ status }: { status: string }) => {
@@ -197,7 +189,7 @@ export default function AdminTransactionsPage() {
         ) : (
           <table className="at-table">
             <thead>
-              <tr><th>#ID</th><th>Pembeli</th><th>Produk</th><th>Total</th><th>Metode</th><th>Bukti Bayar</th><th>Status</th><th>Ubah Status</th><th>Detail</th></tr>
+              <tr><th>#ID</th><th>Pembeli</th><th>Produk</th><th>Total</th><th>Bukti Bayar</th><th>Status</th><th>Ubah Status</th><th>Detail</th></tr>
             </thead>
             <tbody>
               {visible.map(o => {
@@ -217,19 +209,17 @@ export default function AdminTransactionsPage() {
                         {(o.order_items || []).map(it => (
                           <span key={it.id} className="at-product">
                             {it.product_name}
-                            {it.license_name && <span className="at-license"> · {it.license_name}</span>}
                           </span>
                         ))}
                         {(o.order_items || []).length === 0 && <span className="at-product" style={{ color: '#bbb' }}>—</span>}
                       </div>
                     </td>
-                    <td><span className="at-amount">{fmt(o.total_price)}</span></td>
-                    <td><span className="at-method">{o.payment_method ? (PAYMENT_LABEL[o.payment_method] || o.payment_method) : '—'}</span></td>
+                    <td><span className="at-amount">{fmt(o.total_amount)}</span></td>
                     <td>
-                      {!o.proof_url ? (
+                      {!o.payment_proof_url ? (
                         <span className="at-no-proof">Belum ada</span>
                       ) : (
-                        <a href={o.proof_url} target="_blank" rel="noreferrer" className="at-proof-link">
+                        <a href={o.payment_proof_url} target="_blank" rel="noreferrer" className="at-proof-link">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                           Lihat
                         </a>
@@ -265,8 +255,7 @@ export default function AdminTransactionsPage() {
                 <div className="at-info-row"><span className="at-info-lbl">Nama</span><span>{userNames[selectedOrder.user_id]?.nama || '—'}</span></div>
                 <div className="at-info-row"><span className="at-info-lbl">Email</span><span>{userNames[selectedOrder.user_id]?.email || '—'}</span></div>
                 <div className="at-info-row"><span className="at-info-lbl">Tanggal</span><span>{fmtDate(selectedOrder.created_at)}</span></div>
-                <div className="at-info-row"><span className="at-info-lbl">Metode Bayar</span><span>{selectedOrder.payment_method ? (PAYMENT_LABEL[selectedOrder.payment_method] || selectedOrder.payment_method) : '—'}</span></div>
-                <div className="at-info-row"><span className="at-info-lbl">Total</span><strong>{fmt(selectedOrder.total_price)}</strong></div>
+                <div className="at-info-row"><span className="at-info-lbl">Total</span><strong>{fmt(selectedOrder.total_amount)}</strong></div>
                 <div className="at-info-row"><span className="at-info-lbl">Status</span><StatusBadge status={selectedOrder.status} /></div>
               </div>
 
@@ -277,7 +266,7 @@ export default function AdminTransactionsPage() {
                 ) : (
                   (selectedOrder.order_items || []).map(it => (
                     <div key={it.id} className="at-product-row">
-                      <span>{it.product_name}{it.license_name && <span className="at-license"> · {it.license_name}</span>}</span>
+                      <span>{it.product_name}</span>
                       <span>{fmt(it.price)}</span>
                     </div>
                   ))
@@ -286,12 +275,12 @@ export default function AdminTransactionsPage() {
 
               <div className="at-section">
                 <div className="at-section-title">Bukti Pembayaran</div>
-                {!selectedOrder.proof_url ? (
+                {!selectedOrder.payment_proof_url ? (
                   <div className="at-no-proof-box">Belum ada bukti pembayaran yang diupload.</div>
                 ) : (
                   <div>
-                    <img src={selectedOrder.proof_url} alt="Bukti Bayar" className="at-proof-img" />
-                    <a href={selectedOrder.proof_url} target="_blank" rel="noreferrer" className="at-proof-open">↗ Buka di tab baru / Download</a>
+                    <img src={selectedOrder.payment_proof_url} alt="Bukti Bayar" className="at-proof-img" />
+                    <a href={selectedOrder.payment_proof_url} target="_blank" rel="noreferrer" className="at-proof-open">↗ Buka di tab baru / Download</a>
                   </div>
                 )}
               </div>

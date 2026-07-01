@@ -8,19 +8,16 @@ import { createClient } from '@/lib/supabase/client'
 interface OrderItem {
   id: string
   product_id: string | null
-  license_id: string | null
   product_name: string
-  license_name: string | null
   price: number
 }
 
 interface Order {
   id: string
   created_at: string
-  total_price: number
+  total_amount: number
   status: string
-  payment_method: string | null
-  proof_url: string | null
+  payment_proof_url: string | null
   order_items?: OrderItem[]
 }
 
@@ -62,8 +59,8 @@ export default function OrdersPage() {
     const { data, error } = await supabase
       .from('orders')
       .select(`
-        id, created_at, total_price, status, payment_method, proof_url,
-        order_items ( id, product_id, license_id, product_name, license_name, price )
+        id, created_at, total_amount, status, payment_proof_url,
+        order_items ( id, product_id, product_name, price )
       `)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
@@ -97,7 +94,7 @@ export default function OrdersPage() {
 
     const { error: updateErr } = await supabase
       .from('orders')
-      .update({ proof_url: publicUrl, status: 'menunggu_konfirmasi' })
+      .update({ payment_proof_url: publicUrl, status: 'menunggu_konfirmasi' })
       .eq('id', orderId)
       .eq('user_id', user.id)
 
@@ -162,7 +159,7 @@ export default function OrdersPage() {
                   <div className="order-id">#{order.id.slice(0, 8)}</div>
                   <div className="order-date">{fmtDate(order.created_at)}</div>
                   <StatusBadge status={order.status} />
-                  <div className="order-total">{fmt(order.total_price)}</div>
+                  <div className="order-total">{fmt(order.total_amount)}</div>
                   <div className={`order-expand ${expanded === order.id ? 'open' : ''}`}>▾</div>
                 </div>
 
@@ -179,7 +176,6 @@ export default function OrdersPage() {
                             <div className="product-icon">🎵</div>
                             <div className="product-row-name">
                               {item.product_name}
-                              {item.license_name && <span className="product-row-license"> · {item.license_name}</span>}
                             </div>
                             <div className="product-row-price">{fmt(item.price)}</div>
                           </div>
@@ -190,16 +186,16 @@ export default function OrdersPage() {
                     {/* Bukti Bayar */}
                     <div className="detail-section">
                       <div className="detail-section-title">Bukti Pembayaran</div>
-                      {order.proof_url ? (
+                      {order.payment_proof_url ? (
                         <div>
-                          <img src={order.proof_url} alt="Bukti" className="proof-image" />
-                          <a href={order.proof_url} target="_blank" rel="noopener noreferrer" className="proof-link">↗ Lihat full size</a>
+                          <img src={order.payment_proof_url} alt="Bukti" className="proof-image" />
+                          <a href={order.payment_proof_url} target="_blank" rel="noopener noreferrer" className="proof-link">↗ Lihat full size</a>
                         </div>
                       ) : (
                         <div className="no-proof">Belum ada bukti pembayaran.</div>
                       )}
 
-                      {(order.status === 'ditolak' || !order.proof_url) && (
+                      {(order.status === 'ditolak' || !order.payment_proof_url) && (
                         <div className="reupload-area">
                           <div className="reupload-title">
                             {order.status === 'ditolak' ? '⚠️ Pembayaran ditolak — Upload ulang bukti' : '📎 Upload Bukti Pembayaran'}
@@ -226,7 +222,7 @@ export default function OrdersPage() {
                         </div>
                         <div style={{ textAlign: 'right' }}>
                           <div className="detail-section-title" style={{ marginBottom: 4 }}>Total Pembayaran</div>
-                          <div style={{ fontFamily: 'var(--font-display)', fontSize: 22 }}>{fmt(order.total_price)}</div>
+                          <div style={{ fontFamily: 'var(--font-display)', fontSize: 22 }}>{fmt(order.total_amount)}</div>
                         </div>
                       </div>
                       {order.status === 'selesai' && (
