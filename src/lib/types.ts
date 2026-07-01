@@ -92,6 +92,36 @@ export interface Testimonial {
   created_at: string
 }
 
+// ── Licensing (lisensi per produk) ──────────────────────────────────────────
+
+export interface LicenseOption {
+  id: string
+  name: string
+  price: number
+  description?: string
+}
+
+export interface OrderItem {
+  id: string
+  order_id: string
+  product_id: string | null
+  license_id: string | null
+  product_name: string
+  license_name: string | null
+  price: number
+}
+
+export interface Order {
+  id: string
+  user_id: string
+  total_price: number
+  status: 'menunggu_konfirmasi' | 'dikonfirmasi' | 'ditolak' | 'selesai'
+  payment_method: string | null
+  proof_url: string | null
+  created_at: string
+  order_items?: OrderItem[]
+}
+
 export const PRODUCT_CATEGORIES = [
   'Beats / Instrumentals',
   'Sample Packs / Loops',
@@ -101,3 +131,33 @@ export const PRODUCT_CATEGORIES = [
 ] as const
 
 export type ProductCategory = typeof PRODUCT_CATEGORIES[number]
+
+// ── Licensing & Orders (tabel baru) ─────────────────────────────────────────
+
+export interface LicenseOption {
+  id: string
+  name: string
+  price: number
+  description?: string
+}
+
+export interface OrderItem {
+  id: string
+  order_id: string
+  product_id: string | null
+  license_id: string | null
+  product_name: string
+  license_name: string | null
+  price: number
+}
+
+export interface Order {
+  id: string
+  user_id: string
+  total_price: number
+  status: 'menunggu_konfirmasi' | 'dikonfirmasi' | 'ditolak' | 'selesai'
+  payment_method: string | null
+  proof_url: string | null
+  created_at: string
+  order_items?: OrderItem[]
+}

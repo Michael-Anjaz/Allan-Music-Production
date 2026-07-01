@@ -75,10 +75,11 @@ export default function CheckoutPage() {
 
     try {
       const { data: { user }, error: userError } = await supabase.auth.getUser()
-      if (userError || !user) { router.push('/auth'); return }
+      if (userError || !user) { router.push('/auth/login?redirect=/checkout'); return }
 
+      // 1. Upload bukti bayar
       setUploadStatus('uploading')
-      const ext = file.name.split('.').pop()
+      const ext  = file.name.split('.').pop()
       const path = `bukti_${user.id}_${Date.now()}.${ext}`
 
       const { data: uploadData, error: uploadError } = await supabase.storage
@@ -92,53 +93,39 @@ export default function CheckoutPage() {
         .from('payment-proofs')
         .getPublicUrl(uploadData.path)
 
-      const { data: trx, error: trxError } = await supabase
-        .from('transaction')
+      // 2. Buat order di tabel `orders`
+      const { data: order, error: orderError } = await supabase
+        .from('orders')
         .insert({
-          id_user: user.id,
-          tanggal_pesan: new Date().toISOString(),
-          total_harga: totalPrice,
-          status_bayar: 'pending',
+          user_id:        user.id,
+          total_price:    totalPrice,
+          status:         'menunggu_konfirmasi',
+          payment_method: paymentMethod,
+          proof_url:      publicUrl,
         })
         .select()
         .single()
 
-      if (trxError) throw new Error('Insert transaksi gagal: ' + trxError.message)
+      if (orderError || !order) throw new Error('Gagal membuat order: ' + orderError?.message)
 
-      const productNames = items.map(({ product }) => product.name)
-      const { data: dbProducts, error: dbErr } = await supabase
-        .from('products')
-        .select('id, name')
-        .in('name', productNames)
+      // 3. Insert order_items — harga di-snapshot supaya perubahan harga di masa depan
+      //    tidak mengubah histori pesanan yang sudah ada
+      const orderItems = items.map(({ product, license }) => ({
+        order_id:     order.id,
+        product_id:   product.id,
+        license_id:   license?.id   ?? null,
+        product_name: product.name,
+        license_name: license?.name ?? null,
+        price:        product.price + (license?.price ?? 0),
+      }))
 
-      if (dbErr) throw new Error('Gagal ambil product id: ' + dbErr.message)
+      const { error: itemsError } = await supabase
+        .from('order_items')
+        .insert(orderItems)
 
-      const nameToId: Record<string, string> = {}
-      ;(dbProducts || []).forEach(p => { nameToId[p.name] = p.id })
+      if (itemsError) throw new Error('Gagal simpan detail pesanan: ' + itemsError.message)
 
-      const details = items
-        .map(({ product }) => {
-          const product_id = nameToId[product.name]
-          if (!product_id) return null
-          return { id_transaksi: trx.id_transaksi, product_id }
-        })
-        .filter(Boolean)
-
-      if (details.length === 0) {
-        throw new Error('Tidak ada produk yang cocok ditemukan di database (cek nama produk).')
-      }
-
-      const { error: detailError } = await supabase
-        .from('transaction_detail')
-        .insert(details)
-      if (detailError) throw new Error('Insert detail gagal: ' + detailError.message)
-
-      const { error: proofError } = await supabase
-        .from('payment_proof')
-        .insert({ id_transaksi: trx.id_transaksi, jalur_file_bukti: publicUrl })
-
-      if (proofError) throw new Error('Insert bukti bayar gagal: ' + proofError.message)
-
+      // 4. Berhasil
       clearCart()
       router.push('/orders?success=true')
 
@@ -183,13 +170,20 @@ export default function CheckoutPage() {
           <section className="co-card">
             <h2 className="co-card-title">Order Summary</h2>
             <div className="co-items">
-              {items.map(({ product }) => (
+              {items.map(({ product, license }) => (
                 <div key={product.id} className="co-item">
                   <div className="co-item-left">
                     <span className="co-item-name">{product.name}</span>
-                    <span className="co-item-sub">License: <span className="co-item-license">Standard License</span></span>
+                    <span className="co-item-sub">
+                      License:{' '}
+                      <span className="co-item-license">
+                        {license ? license.name : 'Tanpa Lisensi Tambahan'}
+                      </span>
+                    </span>
                   </div>
-                  <span className="co-item-price">{fmt(product.price)}</span>
+                  <span className="co-item-price">
+                    {fmt(product.price + (license?.price ?? 0))}
+                  </span>
                 </div>
               ))}
             </div>
@@ -380,14 +374,12 @@ const css = `
   .co-total-label { font-size: 0.85rem; font-weight: 600; color: #0D0D0D; text-transform: uppercase; letter-spacing: 0.05em; }
   .co-total-amount { font-size: 1.2rem; font-weight: 700; color: #0D0D0D; font-family: var(--font-display); }
 
-  /* Method tabs */
   .co-method-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .co-method-tab { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 16px; border: 2px solid #e5e7eb; border-radius: 4px; background: #fff; font-size: 0.85rem; font-weight: 500; color: #666; cursor: pointer; transition: all 0.2s; font-family: inherit; }
   .co-method-tab:hover { border-color: #0D0D0D; color: #0D0D0D; }
   .co-method-tab.active { border-color: #0D0D0D; background: #0D0D0D; color: #fff; }
   .co-method-icon { font-size: 1.1rem; }
 
-  /* QRIS */
   .co-qris-section { display: flex; flex-direction: column; align-items: center; gap: 16px; }
   .co-qris-info { text-align: center; }
   .co-qris-name { font-size: 0.95rem; font-weight: 600; color: #0D0D0D; margin: 0 0 2px; }
@@ -398,7 +390,6 @@ const css = `
   .co-step { display: flex; align-items: flex-start; gap: 12px; font-size: 0.83rem; color: #555; line-height: 1.5; }
   .co-step-num { width: 22px; height: 22px; border-radius: 50%; background: #0D0D0D; color: #fff; font-size: 0.72rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
 
-  /* Bank */
   .co-bank-box { display: flex; flex-direction: column; gap: 0; }
   .co-bank-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
   .co-bank-row:last-child { border-bottom: none; }
