@@ -3,26 +3,45 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
-interface Transaction {
-  id_transaksi: number
-  id_user: string
-  tanggal_pesan: string
-  total_harga: number
-  status_bayar: string
-  payment_proof?: { id_bukti: number; jalur_file_bukti: string }[]
-  transaction_detail?: { id_detail: number; product_id: string }[]
+interface OrderItem {
+  id: string
+  product_id: string | null
+  license_id: string | null
+  product_name: string
+  license_name: string | null
+  price: number
 }
 
-const STATUS_OPTIONS = ['pending', 'reject', 'verified']
+interface Order {
+  id: string
+  user_id: string
+  total_price: number
+  status: string
+  payment_method: string | null
+  proof_url: string | null
+  created_at: string
+  order_items?: OrderItem[]
+}
+
+const STATUS_OPTIONS = ['menunggu_konfirmasi', 'dikonfirmasi', 'ditolak', 'selesai']
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: 'Pending', reject: 'Ditolak', verified: 'Terverifikasi',
+  menunggu_konfirmasi: 'Menunggu Konfirmasi',
+  dikonfirmasi: 'Terkonfirmasi',
+  ditolak: 'Ditolak',
+  selesai: 'Selesai',
 }
 
 const STATUS_STYLE: Record<string, { bg: string; color: string; border: string }> = {
-  pending:  { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' },
-  reject:   { bg: '#fce4ec', color: '#c62828', border: '#f48fb1' },
-  verified: { bg: '#e8f5e9', color: '#2e7d32', border: '#a5d6a7' },
+  menunggu_konfirmasi: { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' },
+  dikonfirmasi:         { bg: '#e3f2fd', color: '#1565c0', border: '#90caf9' },
+  ditolak:              { bg: '#fce4ec', color: '#c62828', border: '#f48fb1' },
+  selesai:              { bg: '#e8f5e9', color: '#2e7d32', border: '#a5d6a7' },
+}
+
+const PAYMENT_LABEL: Record<string, string> = {
+  qris: 'QRIS',
+  transfer: 'Transfer Bank',
 }
 
 const fmt = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
@@ -32,64 +51,46 @@ const fmtDate = (s: string) =>
 type FilterStatus = 'all' | string
 
 export default function AdminTransactionsPage() {
-  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [orders, setOrders]             = useState<Order[]>([])
   const [userNames, setUserNames]       = useState<Record<string, { nama: string; email: string }>>({})
-  const [productNames, setProductNames] = useState<Record<string, string>>({})
   const [loading, setLoading]           = useState(true)
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all')
   const [search, setSearch]             = useState('')
-  const [selectedTrx, setSelectedTrx]   = useState<Transaction | null>(null)
-  const [updatingId, setUpdatingId]     = useState<number | null>(null)
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [updatingId, setUpdatingId]     = useState<string | null>(null)
   const [msg, setMsg]                   = useState('')
   const supabase = createClient()
 
   const load = async () => {
     setLoading(true)
 
-    // Query tanpa join ke tabel products/user (diambil terpisah di bawah)
+    // order_items sudah menyimpan snapshot product_name & license_name,
+    // jadi tidak perlu join/fetch terpisah ke tabel products.
     const { data, error } = await supabase
-      .from('transaction')
+      .from('orders')
       .select(`
-        id_transaksi, id_user, tanggal_pesan, total_harga, status_bayar,
-        payment_proof ( id_bukti, jalur_file_bukti ),
-        transaction_detail ( id_detail, product_id )
+        id, user_id, total_price, status, payment_method, proof_url, created_at,
+        order_items ( id, product_id, license_id, product_name, license_name, price )
       `)
-      .order('tanggal_pesan', { ascending: false })
+      .order('created_at', { ascending: false })
 
-    if (error) { console.error('[ADMIN TRX]', error); setLoading(false); return }
+    if (error) { console.error('[ADMIN ORDERS]', error); setLoading(false); return }
 
-    setTransactions(data || [])
+    setOrders(data || [])
 
-    // Ambil nama user secara terpisah
-    const userIds = Array.from(new Set((data || []).map(t => t.id_user)))
+    // Ambil nama & email pembeli secara terpisah dari tabel `user`
+    const userIds = Array.from(new Set((data || []).map(o => o.user_id)))
     if (userIds.length > 0) {
       const { data: users, error: userErr } = await supabase
         .from('user')
         .select('id_user, nama, email')
         .in('id_user', userIds)
 
-      if (userErr) { console.error('[ADMIN TRX - users]', userErr) }
+      if (userErr) { console.error('[ADMIN ORDERS - users]', userErr) }
 
       const umap: Record<string, { nama: string; email: string }> = {}
       ;(users || []).forEach(u => { umap[u.id_user] = { nama: u.nama, email: u.email } })
       setUserNames(umap)
-    }
-
-    // Ambil nama produk secara terpisah (tabel products, PK = id, UUID)
-    const productIds = Array.from(new Set((data || [])
-      .flatMap(t => (t.transaction_detail || []).map((d: { product_id: string }) => d.product_id))))
-
-    if (productIds.length > 0) {
-      const { data: products, error: prodErr } = await supabase
-        .from('products')
-        .select('id, name')
-        .in('id', productIds)
-
-      if (prodErr) { console.error('[ADMIN TRX - products]', prodErr) }
-
-      const pmap: Record<string, string> = {}
-      ;(products || []).forEach(p => { pmap[p.id] = p.name })
-      setProductNames(pmap)
     }
 
     setLoading(false)
@@ -97,37 +98,43 @@ export default function AdminTransactionsPage() {
 
   useEffect(() => { load() }, [])
 
-  const handleStatusChange = async (id_transaksi: number, newStatus: string) => {
-    setUpdatingId(id_transaksi)
+  const handleStatusChange = async (id: string, newStatus: string) => {
+    setUpdatingId(id)
     const { error } = await supabase
-      .from('transaction').update({ status_bayar: newStatus }).eq('id_transaksi', id_transaksi)
+      .from('orders').update({ status: newStatus }).eq('id', id)
 
     if (!error) {
-      setTransactions(prev => prev.map(t => t.id_transaksi === id_transaksi ? { ...t, status_bayar: newStatus } : t))
-      if (selectedTrx?.id_transaksi === id_transaksi)
-        setSelectedTrx(prev => prev ? { ...prev, status_bayar: newStatus } : prev)
+      setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus } : o))
+      if (selectedOrder?.id === id)
+        setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : prev)
       setMsg('Status berhasil diupdate!')
       setTimeout(() => setMsg(''), 3000)
+    } else {
+      console.error('[ADMIN ORDERS - update]', error)
     }
     setUpdatingId(null)
   }
 
-  const visible = transactions.filter(t => {
-    const matchStatus = filterStatus === 'all' || t.status_bayar === filterStatus
+  const visible = orders.filter(o => {
+    const matchStatus = filterStatus === 'all' || o.status === filterStatus
     const q = search.toLowerCase()
-    const user = userNames[t.id_user]
+    const user = userNames[o.user_id]
     const matchSearch = !q ||
-      String(t.id_transaksi).includes(q) ||
+      o.id.toLowerCase().includes(q) ||
       user?.nama?.toLowerCase().includes(q) ||
       user?.email?.toLowerCase().includes(q) ||
-      (t.transaction_detail || []).some((d: { product_id: string }) =>
-        productNames[d.product_id]?.toLowerCase().includes(q)
-      )
+      (o.order_items || []).some(it => it.product_name?.toLowerCase().includes(q))
     return matchStatus && matchSearch
   })
 
   const countOf = (s: FilterStatus) =>
-    s === 'all' ? transactions.length : transactions.filter(t => t.status_bayar === s).length
+    s === 'all' ? orders.length : orders.filter(o => o.status === s).length
+
+  // "Confirmed revenue" = pesanan yang pembayarannya sudah dikonfirmasi admin
+  // (dikonfirmasi) atau sudah selesai diproses (selesai).
+  const isPaid = (status: string) => status === 'dikonfirmasi' || status === 'selesai'
+  const totalRevenue = orders.filter(o => isPaid(o.status)).reduce((s, o) => s + Number(o.total_price), 0)
+  const paidCount = orders.filter(o => isPaid(o.status)).length
 
   const StatusBadge = ({ status }: { status: string }) => {
     const st = STATUS_STYLE[status] ?? { bg: '#f5f5f5', color: '#333', border: '#ddd' }
@@ -144,19 +151,17 @@ export default function AdminTransactionsPage() {
 
       {/* Stats */}
       <div className="at-stats">
-        <div className="at-stat"><div className="at-stat-num">{transactions.length}</div><div className="at-stat-lbl">Total Transaksi</div></div>
-        <div className="at-stat" style={{ borderLeft: '3px solid #1565c0' }}>
-          <div className="at-stat-num" style={{ color: '#1565c0' }}>{countOf('pending')}</div>
+        <div className="at-stat"><div className="at-stat-num">{orders.length}</div><div className="at-stat-lbl">Total Transaksi</div></div>
+        <div className="at-stat" style={{ borderLeft: '3px solid #e65100' }}>
+          <div className="at-stat-num" style={{ color: '#e65100' }}>{countOf('menunggu_konfirmasi')}</div>
           <div className="at-stat-lbl">Menunggu Konfirmasi</div>
         </div>
         <div className="at-stat" style={{ borderLeft: '3px solid #2e7d32' }}>
-          <div className="at-stat-num" style={{ color: '#2e7d32' }}>{countOf('verified')}</div>
-          <div className="at-stat-lbl">Terverifikasi</div>
+          <div className="at-stat-num" style={{ color: '#2e7d32' }}>{paidCount}</div>
+          <div className="at-stat-lbl">Terkonfirmasi / Selesai</div>
         </div>
-        <div className="at-stat" style={{ borderLeft: '3px solid #e65100' }}>
-          <div className="at-stat-num at-stat-num--sm">
-            {fmt(transactions.filter(t => t.status_bayar === 'verified').reduce((s, t) => s + Number(t.total_harga), 0))}
-          </div>
+        <div className="at-stat" style={{ borderLeft: '3px solid #1565c0' }}>
+          <div className="at-stat-num at-stat-num--sm">{fmt(totalRevenue)}</div>
           <div className="at-stat-lbl">Total Revenue</div>
         </div>
       </div>
@@ -192,16 +197,16 @@ export default function AdminTransactionsPage() {
         ) : (
           <table className="at-table">
             <thead>
-              <tr><th>#ID</th><th>Pembeli</th><th>Produk</th><th>Total</th><th>Bukti Bayar</th><th>Status</th><th>Ubah Status</th><th>Detail</th></tr>
+              <tr><th>#ID</th><th>Pembeli</th><th>Produk</th><th>Total</th><th>Metode</th><th>Bukti Bayar</th><th>Status</th><th>Ubah Status</th><th>Detail</th></tr>
             </thead>
             <tbody>
-              {visible.map(t => {
-                const user = userNames[t.id_user]
+              {visible.map(o => {
+                const user = userNames[o.user_id]
                 return (
-                  <tr key={t.id_transaksi}>
+                  <tr key={o.id}>
                     <td>
-                      <span className="at-id">#{t.id_transaksi}</span>
-                      <span className="at-date">{fmtDate(t.tanggal_pesan)}</span>
+                      <span className="at-id">#{o.id.slice(0, 8)}</span>
+                      <span className="at-date">{fmtDate(o.created_at)}</span>
                     </td>
                     <td>
                       <span className="at-nama">{user?.nama || '—'}</span>
@@ -209,35 +214,35 @@ export default function AdminTransactionsPage() {
                     </td>
                     <td>
                       <div className="at-products">
-                        {(t.transaction_detail || []).map((d: { id_detail: number; product_id: string }) => (
-                          <span key={d.id_detail} className="at-product">
-                            {productNames[d.product_id] || `#${d.product_id}`}
+                        {(o.order_items || []).map(it => (
+                          <span key={it.id} className="at-product">
+                            {it.product_name}
+                            {it.license_name && <span className="at-license"> · {it.license_name}</span>}
                           </span>
                         ))}
-                        {(t.transaction_detail || []).length === 0 && <span className="at-product" style={{ color: '#bbb' }}>—</span>}
+                        {(o.order_items || []).length === 0 && <span className="at-product" style={{ color: '#bbb' }}>—</span>}
                       </div>
                     </td>
-                    <td><span className="at-amount">{fmt(t.total_harga)}</span></td>
+                    <td><span className="at-amount">{fmt(o.total_price)}</span></td>
+                    <td><span className="at-method">{o.payment_method ? (PAYMENT_LABEL[o.payment_method] || o.payment_method) : '—'}</span></td>
                     <td>
-                      {(t.payment_proof || []).length === 0 ? (
+                      {!o.proof_url ? (
                         <span className="at-no-proof">Belum ada</span>
                       ) : (
-                        t.payment_proof!.map(p => (
-                          <a key={p.id_bukti} href={p.jalur_file_bukti} target="_blank" rel="noreferrer" className="at-proof-link">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                            Lihat
-                          </a>
-                        ))
+                        <a href={o.proof_url} target="_blank" rel="noreferrer" className="at-proof-link">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          Lihat
+                        </a>
                       )}
                     </td>
-                    <td><StatusBadge status={t.status_bayar} /></td>
+                    <td><StatusBadge status={o.status} /></td>
                     <td>
-                      <select className="at-select" value={t.status_bayar} disabled={updatingId === t.id_transaksi}
-                        onChange={e => handleStatusChange(t.id_transaksi, e.target.value)}>
+                      <select className="at-select" value={o.status} disabled={updatingId === o.id}
+                        onChange={e => handleStatusChange(o.id, e.target.value)}>
                         {STATUS_OPTIONS.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                       </select>
                     </td>
-                    <td><button className="at-btn-detail" onClick={() => setSelectedTrx(t)}>Lihat</button></td>
+                    <td><button className="at-btn-detail" onClick={() => setSelectedOrder(o)}>Lihat</button></td>
                   </tr>
                 )
               })}
@@ -247,31 +252,33 @@ export default function AdminTransactionsPage() {
       </div>
 
       {/* Modal Detail */}
-      {selectedTrx && (
-        <div className="at-overlay" onClick={() => setSelectedTrx(null)}>
+      {selectedOrder && (
+        <div className="at-overlay" onClick={() => setSelectedOrder(null)}>
           <div className="at-modal" onClick={e => e.stopPropagation()}>
             <div className="at-modal-head">
-              <span className="at-modal-title">Detail Transaksi #{selectedTrx.id_transaksi}</span>
-              <button className="at-modal-close" onClick={() => setSelectedTrx(null)}>×</button>
+              <span className="at-modal-title">Detail Transaksi #{selectedOrder.id.slice(0, 8)}</span>
+              <button className="at-modal-close" onClick={() => setSelectedOrder(null)}>×</button>
             </div>
             <div className="at-modal-body">
               <div className="at-section">
                 <div className="at-section-title">Informasi Pembeli</div>
-                <div className="at-info-row"><span className="at-info-lbl">Nama</span><span>{userNames[selectedTrx.id_user]?.nama || '—'}</span></div>
-                <div className="at-info-row"><span className="at-info-lbl">Email</span><span>{userNames[selectedTrx.id_user]?.email || '—'}</span></div>
-                <div className="at-info-row"><span className="at-info-lbl">Tanggal</span><span>{fmtDate(selectedTrx.tanggal_pesan)}</span></div>
-                <div className="at-info-row"><span className="at-info-lbl">Total</span><strong>{fmt(selectedTrx.total_harga)}</strong></div>
-                <div className="at-info-row"><span className="at-info-lbl">Status</span><StatusBadge status={selectedTrx.status_bayar} /></div>
+                <div className="at-info-row"><span className="at-info-lbl">Nama</span><span>{userNames[selectedOrder.user_id]?.nama || '—'}</span></div>
+                <div className="at-info-row"><span className="at-info-lbl">Email</span><span>{userNames[selectedOrder.user_id]?.email || '—'}</span></div>
+                <div className="at-info-row"><span className="at-info-lbl">Tanggal</span><span>{fmtDate(selectedOrder.created_at)}</span></div>
+                <div className="at-info-row"><span className="at-info-lbl">Metode Bayar</span><span>{selectedOrder.payment_method ? (PAYMENT_LABEL[selectedOrder.payment_method] || selectedOrder.payment_method) : '—'}</span></div>
+                <div className="at-info-row"><span className="at-info-lbl">Total</span><strong>{fmt(selectedOrder.total_price)}</strong></div>
+                <div className="at-info-row"><span className="at-info-lbl">Status</span><StatusBadge status={selectedOrder.status} /></div>
               </div>
 
               <div className="at-section">
                 <div className="at-section-title">Produk yang Dibeli</div>
-                {(selectedTrx.transaction_detail || []).length === 0 ? (
+                {(selectedOrder.order_items || []).length === 0 ? (
                   <p className="at-empty-note">Tidak ada detail produk.</p>
                 ) : (
-                  (selectedTrx.transaction_detail || []).map((d: { id_detail: number; product_id: string }) => (
-                    <div key={d.id_detail} className="at-product-row">
-                      <span>{productNames[d.product_id] || `Produk #${d.product_id}`}</span>
+                  (selectedOrder.order_items || []).map(it => (
+                    <div key={it.id} className="at-product-row">
+                      <span>{it.product_name}{it.license_name && <span className="at-license"> · {it.license_name}</span>}</span>
+                      <span>{fmt(it.price)}</span>
                     </div>
                   ))
                 )}
@@ -279,28 +286,26 @@ export default function AdminTransactionsPage() {
 
               <div className="at-section">
                 <div className="at-section-title">Bukti Pembayaran</div>
-                {(selectedTrx.payment_proof || []).length === 0 ? (
+                {!selectedOrder.proof_url ? (
                   <div className="at-no-proof-box">Belum ada bukti pembayaran yang diupload.</div>
                 ) : (
-                  selectedTrx.payment_proof!.map(p => (
-                    <div key={p.id_bukti}>
-                      <img src={p.jalur_file_bukti} alt="Bukti Bayar" className="at-proof-img" />
-                      <a href={p.jalur_file_bukti} target="_blank" rel="noreferrer" className="at-proof-open">↗ Buka di tab baru / Download</a>
-                    </div>
-                  ))
+                  <div>
+                    <img src={selectedOrder.proof_url} alt="Bukti Bayar" className="at-proof-img" />
+                    <a href={selectedOrder.proof_url} target="_blank" rel="noreferrer" className="at-proof-open">↗ Buka di tab baru / Download</a>
+                  </div>
                 )}
               </div>
 
               <div className="at-status-form">
                 <label className="at-status-lbl">Ubah Status:</label>
                 <div className="at-status-row">
-                  <select className="at-select at-select--lg" value={selectedTrx.status_bayar}
-                    onChange={e => setSelectedTrx(prev => prev ? { ...prev, status_bayar: e.target.value } : prev)}>
+                  <select className="at-select at-select--lg" value={selectedOrder.status}
+                    onChange={e => setSelectedOrder(prev => prev ? { ...prev, status: e.target.value } : prev)}>
                     {STATUS_OPTIONS.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                   </select>
-                  <button className="at-btn-save" disabled={updatingId === selectedTrx.id_transaksi}
-                    onClick={() => handleStatusChange(selectedTrx.id_transaksi, selectedTrx.status_bayar)}>
-                    {updatingId === selectedTrx.id_transaksi ? 'Menyimpan…' : 'Simpan'}
+                  <button className="at-btn-save" disabled={updatingId === selectedOrder.id}
+                    onClick={() => handleStatusChange(selectedOrder.id, selectedOrder.status)}>
+                    {updatingId === selectedOrder.id ? 'Menyimpan…' : 'Simpan'}
                   </button>
                 </div>
               </div>
@@ -341,7 +346,9 @@ export default function AdminTransactionsPage() {
         .at-email { display:block; font-size:0.71rem; color:#888; }
         .at-products { display:flex; flex-direction:column; gap:3px; }
         .at-product { font-size:0.78rem; color:#444; }
+        .at-license { color:#d97706; font-size:0.73rem; }
         .at-amount { font-weight:600; color:#0D0D0D; white-space:nowrap; }
+        .at-method { font-size:0.78rem; color:#555; white-space:nowrap; }
         .at-proof-link { display:flex; align-items:center; gap:4px; color:#2563eb; font-size:0.75rem; text-decoration:underline; text-underline-offset:2px; }
         .at-no-proof { font-size:0.73rem; color:#bbb; }
         .at-select { padding:5px 8px; border:1px solid #e5e7eb; border-radius:4px; font-size:0.77rem; color:#0D0D0D; background:#fff; cursor:pointer; font-family:inherit; }
