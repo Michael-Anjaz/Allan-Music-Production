@@ -103,8 +103,12 @@ export async function POST(request: Request) {
       )
     }
 
+    // ⬇️ TAMBAH INI: tambah parameter download ke URL
+    const downloadUrl = new URL(signedUrl.signedUrl)
+    downloadUrl.searchParams.set('download', 'true')
+
     return NextResponse.json({ 
-      downloadUrl: signedUrl.signedUrl,
+      downloadUrl: downloadUrl.toString(),
       expiresIn: 300 
     })
 
