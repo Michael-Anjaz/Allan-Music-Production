@@ -1,17 +1,20 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
-export async function GET(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: Request) {
   const supabase = await createClient()
-  const orderId = params.id
-
-  console.log('=== DOWNLOAD API START ===')
-  console.log('orderId:', orderId)
 
   try {
+    const body = await request.json()
+    const { orderId } = body
+
+    console.log('=== DOWNLOAD API START ===')
+    console.log('orderId:', orderId)
+
+    if (!orderId) {
+      return NextResponse.json({ error: 'Order ID required' }, { status: 400 })
+    }
+
     // 1. Cek user yang login
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     console.log('Auth result:', { userId: user?.id, authError: authError?.message })
@@ -60,7 +63,45 @@ export async function GET(
       return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
 
-    // ... rest of the code
+    // 4. Validasi: hanya owner atau admin
+    if (order.user_id !== user.id && !isAdmin) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+
+    // 5. Validasi: status harus "completed"
+    if (order.status !== 'completed') {
+      return NextResponse.json(
+        { error: 'Order not completed yet' },
+        { status: 400 }
+      )
+    }
+
+    // 6. Ambil master_url dari produk
+    const masterUrl = order.order_items?.[0]?.products?.[0]?.master_url
+    if (!masterUrl) {
+      return NextResponse.json(
+        { error: 'Master file not available' },
+        { status: 404 }
+      )
+    }
+
+    // 7. Generate signed URL (expires in 5 minutes = 300 detik)
+    const { data: signedUrl, error: signedError } = await supabase
+      .storage
+      .from('master-files')
+      .createSignedUrl(masterUrl, 300)
+
+    if (signedError || !signedUrl) {
+      return NextResponse.json(
+        { error: 'Failed to generate download link' },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({ 
+      downloadUrl: signedUrl.signedUrl,
+      expiresIn: 300 
+    })
 
   } catch (error) {
     console.error('=== DOWNLOAD API ERROR ===', error)

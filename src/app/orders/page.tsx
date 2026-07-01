@@ -83,7 +83,11 @@ export default function OrdersPage() {
     setDownloadErr('')
 
     try {
-      const response = await fetch(`/api/orders/${orderId}/download`)
+      const response = await fetch(`/api/orders/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId })
+      })
       const data = await response.json()
 
       if (!response.ok) {
