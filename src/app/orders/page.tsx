@@ -22,9 +22,9 @@ interface Order {
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: 'Menunggu Konfirmasi',
-  verified: 'Terkonfirmasi',
-  rejected: 'Ditolak',
+  pending:   'Menunggu Konfirmasi',
+  verified:  'Terkonfirmasi',
+  rejected:  'Ditolak',
   completed: 'Selesai',
 }
 
@@ -47,6 +47,11 @@ export default function OrdersPage() {
   const [uploadFile, setUploadFile]   = useState<File | null>(null)
   const [uploadMsg, setUploadMsg]     = useState('')
   const [uploadErr, setUploadErr]     = useState('')
+  
+  // ⬇️ TAMBAHAN: state untuk download
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const [downloadErr, setDownloadErr]     = useState('')
+
   const router   = useRouter()
   const supabase = createClient()
 
@@ -54,8 +59,6 @@ export default function OrdersPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { router.push('/auth/login'); return }
 
-    // order_items sudah menyimpan snapshot product_name & license_name,
-    // jadi tidak perlu fetch terpisah ke tabel products.
     const { data, error } = await supabase
       .from('orders')
       .select(`
@@ -72,6 +75,35 @@ export default function OrdersPage() {
   }
 
   useEffect(() => { load() }, [])
+
+  // ⬇️ TAMBAHAN: handler download master file
+  const handleDownload = async (orderId: string) => {
+    setDownloadingId(orderId)
+    setDownloadErr('')
+
+    try {
+      const response = await fetch(`/api/orders/${orderId}/download`)
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Download failed')
+      }
+
+      // Trigger download
+      const link = document.createElement('a')
+      link.href = data.downloadUrl
+      link.download = `master-file-${orderId.slice(0, 8)}.zip`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+
+    } catch (err) {
+      setDownloadErr(err instanceof Error ? err.message : 'Gagal mengunduh file')
+      setTimeout(() => setDownloadErr(''), 4000)
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   const handleReupload = async (orderId: string) => {
     if (!uploadFile) return
@@ -141,6 +173,7 @@ export default function OrdersPage() {
 
           {uploadMsg && <div className="msg-banner">✅ {uploadMsg}</div>}
           {uploadErr && <div className="msg-banner" style={{ background: '#fce4ec', color: '#c62828', borderColor: '#e53935' }}>❌ {uploadErr}</div>}
+          {downloadErr && <div className="msg-banner" style={{ background: '#fce4ec', color: '#c62828', borderColor: '#e53935' }}>❌ {downloadErr}</div>}
 
           {orders.length === 0 ? (
             <div className="empty-orders">
@@ -213,7 +246,7 @@ export default function OrdersPage() {
                       )}
                     </div>
 
-                    {/* Info status */}
+                    {/* Info status + Download */}
                     <div className="detail-section" style={{ background: 'var(--gray-100)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                         <div>
@@ -225,9 +258,54 @@ export default function OrdersPage() {
                           <div style={{ fontFamily: 'var(--font-display)', fontSize: 22 }}>{fmt(order.total_amount)}</div>
                         </div>
                       </div>
+
+                      {/* ⬇️ TAMBAHAN: Tombol Download — hanya muncul kalau status = completed */}
+                      {order.status === 'completed' && (
+                        <div style={{ marginTop: 16 }}>
+                          <button
+                            onClick={() => handleDownload(order.id)}
+                            disabled={downloadingId === order.id}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 20px',
+                              background: downloadingId === order.id ? '#9e9e9e' : '#2e7d32',
+                              color: '#fff',
+                              border: 'none',
+                              borderRadius: 6,
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: downloadingId === order.id ? 'not-allowed' : 'pointer',
+                              transition: 'background 0.2s',
+                            }}
+                            onMouseEnter={e => {
+                              if (downloadingId !== order.id) e.currentTarget.style.background = '#1b5e20'
+                            }}
+                            onMouseLeave={e => {
+                              if (downloadingId !== order.id) e.currentTarget.style.background = '#2e7d32'
+                            }}
+                          >
+                            {downloadingId === order.id ? (
+                              <>
+                                <span style={{ display: 'inline-block', width: 14, height: 14, border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                                Memuat...
+                              </>
+                            ) : (
+                              <>
+                                ⬇️ Download Master File
+                              </>
+                            )}
+                          </button>
+                          <p style={{ marginTop: 8, fontSize: 12, color: 'var(--gray-600)' }}>
+                            Link download berlaku selama 5 menit.
+                          </p>
+                        </div>
+                      )}
+
                       {order.status === 'completed' && (
                         <div style={{ marginTop: 12, padding: '10px 14px', background: '#e8f5e9', border: '1px solid #a5d6a7', color: '#2e7d32', fontSize: 13 }}>
-                          ✅ Pesanan telah selesai. Terima kasih atas pembelian Anda!
+                          ✅ Pesanan telah selesai. File master siap diunduh!
                         </div>
                       )}
                       {order.status === 'verified' && (
@@ -245,25 +323,21 @@ export default function OrdersPage() {
       </div>
 
       <style jsx>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
         .orders-back-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; background: transparent; color: var(--gray-600); border: 1px solid var(--gray-200); font-family: var(--font-body); font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.2s; margin-bottom: 24px; }
         .orders-back-btn:hover { border-color: var(--black); color: var(--black); }
-
         .page-title { font-family: var(--font-display); font-size: 28px; font-weight: 500; color: var(--black); margin-bottom: 4px; }
         .page-sub { font-size: 13px; color: var(--gray-600); margin-bottom: 24px; }
-
         .order-id { font-family: monospace; font-weight: 600; color: var(--black); font-size: 14px; }
         .order-date { font-size: 13px; color: var(--gray-600); }
         .order-total { font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--black); margin-left: auto; }
-
         .product-row-name { flex: 1; font-size: 14px; color: var(--black); }
         .product-row-license { color: #d97706; font-size: 12px; }
         .product-row-price { font-size: 13px; font-weight: 600; color: var(--black); white-space: nowrap; }
         .product-icon { font-size: 16px; flex-shrink: 0; }
-
         .proof-link { display: block; margin-top: 8px; font-size: 12px; color: #2563eb; text-decoration: underline; text-underline-offset: 2px; }
         .reupload-title { font-size: 13px; font-weight: 500; color: var(--black); margin-bottom: 10px; }
         .file-input { font-size: 12px; }
-
         .empty-orders { max-width: 320px; margin: 60px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
         .empty-icon { font-size: 40px; }
         .empty-title { font-family: var(--font-display); font-size: 18px; color: var(--black); }
