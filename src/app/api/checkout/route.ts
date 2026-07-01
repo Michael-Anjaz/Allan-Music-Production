@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     let totalPrice = 0
     const orderItemsData = []
 
-    for (const item of items) {
+        for (const item of items) {
       const { data: productLicense } = await supabase
         .from('product_licenses')
         .select('price, products(name), licenses(name)')
@@ -44,8 +44,8 @@ export async function POST(request: Request) {
       orderItemsData.push({
         product_id: item.productId,
         license_id: item.licenseId,
-        product_name: productLicense.products?.name || 'Unknown',
-        license_name: productLicense.licenses?.name || 'Unknown',
+        product_name: productLicense.products?.[0]?.name || 'Unknown',
+        license_name: productLicense.licenses?.[0]?.name || 'Unknown',
         price: productLicense.price,
       })
     }
