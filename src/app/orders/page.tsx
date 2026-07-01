@@ -78,6 +78,7 @@ export default function OrdersPage() {
 
   // ⬇️ TAMBAHAN: handler download master file
   const handleDownload = async (orderId: string) => {
+    console.log('orderId:', orderId, '| length:', orderId.length)
     setDownloadingId(orderId)
     setDownloadErr('')
 
