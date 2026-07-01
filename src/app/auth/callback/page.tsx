@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
@@ -10,15 +10,25 @@ function CallbackContent() {
   const redirect = searchParams.get('redirect') || '/'
   const [status, setStatus] = useState('Memproses login...')
   const supabase = createClient()
+  const hasRun = useRef(false) // cegah exchangeCodeForSession dipanggil 2x (StrictMode/remount)
 
   useEffect(() => {
+    if (hasRun.current) return
+    hasRun.current = true
+
     const handleCallback = async () => {
       try {
         const code = new URLSearchParams(window.location.search).get('code')
         const hashParams = new URLSearchParams(window.location.hash.replace('#', ''))
         const accessToken = hashParams.get('access_token')
 
-        if (code) {
+        // Kalau session sudah ada (misal effect ini sempat jalan sebelumnya,
+        // atau kode sudah pernah ditukar), jangan tukar kode lagi
+        const { data: existingSessionData } = await supabase.auth.getSession()
+
+        if (existingSessionData.session) {
+          // sudah login, lewati proses exchange
+        } else if (code) {
           const { error } = await supabase.auth.exchangeCodeForSession(code)
           if (error) throw error
         } else if (accessToken) {
@@ -65,6 +75,18 @@ function CallbackContent() {
 
       } catch (err: any) {
         console.error('Callback error:', err)
+
+        // Kalau ternyata session sudah berhasil terbentuk (mis. exchange
+        // pertama sukses tapi ada error susulan), jangan tampilkan error,
+        // langsung arahkan user masuk seperti biasa
+        const { data: fallbackSession } = await supabase.auth.getSession()
+        if (fallbackSession.session) {
+          setStatus('Login berhasil! Mengarahkan...')
+          router.push(redirect)
+          router.refresh()
+          return
+        }
+
         setStatus('Terjadi kesalahan. Kembali ke login...')
         setTimeout(() => router.push('/auth/login'), 2000)
       }
