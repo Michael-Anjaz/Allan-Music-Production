@@ -9,13 +9,11 @@ export async function GET(
   const orderId = params.id
 
   try {
-    // 1. Cek user yang login
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // 2. Cek apakah user adalah admin
     const { data: userData } = await supabase
       .from('user')
       .select('peran')
@@ -24,7 +22,6 @@ export async function GET(
 
     const isAdmin = userData?.peran === 'admin'
 
-    // 3. Ambil data order + cek ownership
     const { data: order, error: orderError } = await supabase
       .from('orders')
       .select(`
@@ -45,12 +42,10 @@ export async function GET(
       return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
 
-    // 4. Validasi: hanya owner atau admin
     if (order.user_id !== user.id && !isAdmin) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    // 5. Validasi: status harus "completed"
     if (order.status !== 'completed') {
       return NextResponse.json(
         { error: 'Order not completed yet' },
@@ -58,7 +53,6 @@ export async function GET(
       )
     }
 
-    // 6. Ambil master_url dari produk
     const masterUrl = order.order_items?.[0]?.products?.[0]?.master_url
     if (!masterUrl) {
       return NextResponse.json(
@@ -67,7 +61,6 @@ export async function GET(
       )
     }
 
-    // 7. Generate signed URL (expires in 5 minutes = 300 detik)
     const { data: signedUrl, error: signedError } = await supabase
       .storage
       .from('master-files')
