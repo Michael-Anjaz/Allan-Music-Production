@@ -61,7 +61,7 @@ export default function AdminTransactionsPage() {
     setTransactions(data || [])
 
     // Ambil nama user secara terpisah
-    const userIds = [...new Set((data || []).map(t => t.id_user))]
+    const userIds = Array.from(new Set((data || []).map(t => t.id_user)))
     if (userIds.length > 0) {
       const { data: users, error: userErr } = await supabase
         .from('user')
