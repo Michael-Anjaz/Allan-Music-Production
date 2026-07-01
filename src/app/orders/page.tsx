@@ -22,17 +22,17 @@ interface Order {
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  menunggu_konfirmasi: 'Menunggu Konfirmasi',
-  dikonfirmasi: 'Terkonfirmasi',
-  ditolak: 'Ditolak',
-  selesai: 'Selesai',
+  pending: 'Menunggu Konfirmasi',
+  verified: 'Terkonfirmasi',
+  rejected: 'Ditolak',
+  completed: 'Selesai',
 }
 
 const STATUS_COLOR: Record<string, { bg: string; text: string; dot: string }> = {
-  menunggu_konfirmasi: { bg: '#fff8e1', text: '#e65100', dot: '#ffb300' },
-  dikonfirmasi:         { bg: '#e3f2fd', text: '#1565c0', dot: '#2196f3' },
-  ditolak:              { bg: '#fce4ec', text: '#c62828', dot: '#e53935' },
-  selesai:              { bg: '#e8f5e9', text: '#2e7d32', dot: '#43a047' },
+  pending:   { bg: '#fff8e1', text: '#e65100', dot: '#ffb300' },
+  verified:  { bg: '#e3f2fd', text: '#1565c0', dot: '#2196f3' },
+  rejected:  { bg: '#fce4ec', text: '#c62828', dot: '#e53935' },
+  completed: { bg: '#e8f5e9', text: '#2e7d32', dot: '#43a047' },
 }
 
 const fmt = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
@@ -94,7 +94,7 @@ export default function OrdersPage() {
 
     const { error: updateErr } = await supabase
       .from('orders')
-      .update({ payment_proof_url: publicUrl, status: 'menunggu_konfirmasi' })
+      .update({ payment_proof_url: publicUrl, status: 'pending' })
       .eq('id', orderId)
       .eq('user_id', user.id)
 
@@ -195,10 +195,10 @@ export default function OrdersPage() {
                         <div className="no-proof">Belum ada bukti pembayaran.</div>
                       )}
 
-                      {(order.status === 'ditolak' || !order.payment_proof_url) && (
+                      {(order.status === 'rejected' || !order.payment_proof_url) && (
                         <div className="reupload-area">
                           <div className="reupload-title">
-                            {order.status === 'ditolak' ? '⚠️ Pembayaran ditolak — Upload ulang bukti' : '📎 Upload Bukti Pembayaran'}
+                            {order.status === 'rejected' ? '⚠️ Pembayaran ditolak — Upload ulang bukti' : '📎 Upload Bukti Pembayaran'}
                           </div>
                           <div className="file-input-row">
                             <input type="file" accept="image/*,.pdf" className="file-input"
@@ -225,12 +225,12 @@ export default function OrdersPage() {
                           <div style={{ fontFamily: 'var(--font-display)', fontSize: 22 }}>{fmt(order.total_amount)}</div>
                         </div>
                       </div>
-                      {order.status === 'selesai' && (
+                      {order.status === 'completed' && (
                         <div style={{ marginTop: 12, padding: '10px 14px', background: '#e8f5e9', border: '1px solid #a5d6a7', color: '#2e7d32', fontSize: 13 }}>
                           ✅ Pesanan telah selesai. Terima kasih atas pembelian Anda!
                         </div>
                       )}
-                      {order.status === 'dikonfirmasi' && (
+                      {order.status === 'verified' && (
                         <div style={{ marginTop: 12, padding: '10px 14px', background: '#e3f2fd', border: '1px solid #90caf9', color: '#1565c0', fontSize: 13 }}>
                           ✅ Pembayaran telah dikonfirmasi. Pesanan Anda sedang diproses.
                         </div>

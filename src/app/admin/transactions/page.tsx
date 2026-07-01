@@ -20,20 +20,20 @@ interface Order {
   order_items?: OrderItem[]
 }
 
-const STATUS_OPTIONS = ['menunggu_konfirmasi', 'dikonfirmasi', 'ditolak', 'selesai']
+const STATUS_OPTIONS = ['pending', 'verified', 'rejected', 'completed']
 
 const STATUS_LABEL: Record<string, string> = {
-  menunggu_konfirmasi: 'Menunggu Konfirmasi',
-  dikonfirmasi: 'Terkonfirmasi',
-  ditolak: 'Ditolak',
-  selesai: 'Selesai',
+  pending: 'Menunggu Konfirmasi',
+  verified: 'Terkonfirmasi',
+  rejected: 'Ditolak',
+  completed: 'Selesai',
 }
 
 const STATUS_STYLE: Record<string, { bg: string; color: string; border: string }> = {
-  menunggu_konfirmasi: { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' },
-  dikonfirmasi:         { bg: '#e3f2fd', color: '#1565c0', border: '#90caf9' },
-  ditolak:              { bg: '#fce4ec', color: '#c62828', border: '#f48fb1' },
-  selesai:              { bg: '#e8f5e9', color: '#2e7d32', border: '#a5d6a7' },
+  pending:   { bg: '#fff3e0', color: '#e65100', border: '#ffcc80' },
+  verified:  { bg: '#e3f2fd', color: '#1565c0', border: '#90caf9' },
+  rejected:  { bg: '#fce4ec', color: '#c62828', border: '#f48fb1' },
+  completed: { bg: '#e8f5e9', color: '#2e7d32', border: '#a5d6a7' },
 }
 
 const fmt = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
@@ -123,8 +123,8 @@ export default function AdminTransactionsPage() {
     s === 'all' ? orders.length : orders.filter(o => o.status === s).length
 
   // "Confirmed revenue" = pesanan yang pembayarannya sudah dikonfirmasi admin
-  // (dikonfirmasi) atau sudah selesai diproses (selesai).
-  const isPaid = (status: string) => status === 'dikonfirmasi' || status === 'selesai'
+  // (verified) atau sudah selesai diproses (completed).
+  const isPaid = (status: string) => status === 'verified' || status === 'completed'
   const totalRevenue = orders.filter(o => isPaid(o.status)).reduce((s, o) => s + Number(o.total_amount), 0)
   const paidCount = orders.filter(o => isPaid(o.status)).length
 
@@ -145,7 +145,7 @@ export default function AdminTransactionsPage() {
       <div className="at-stats">
         <div className="at-stat"><div className="at-stat-num">{orders.length}</div><div className="at-stat-lbl">Total Transaksi</div></div>
         <div className="at-stat" style={{ borderLeft: '3px solid #e65100' }}>
-          <div className="at-stat-num" style={{ color: '#e65100' }}>{countOf('menunggu_konfirmasi')}</div>
+          <div className="at-stat-num" style={{ color: '#e65100' }}>{countOf('pending')}</div>
           <div className="at-stat-lbl">Menunggu Konfirmasi</div>
         </div>
         <div className="at-stat" style={{ borderLeft: '3px solid #2e7d32' }}>

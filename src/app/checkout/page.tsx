@@ -101,7 +101,7 @@ export default function CheckoutPage() {
         .insert({
           user_id:            user.id,
           total_amount:       totalPrice,
-          status:             'menunggu_konfirmasi',
+          status:             'pending',
           payment_proof_url:  publicUrl,
         })
         .select()
