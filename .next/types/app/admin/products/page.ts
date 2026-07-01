@@ -1,8 +1,8 @@
-// File: D:\allan-music-production\Allan-Music-Production\src\app\admin\licenses\page.tsx
-import * as entry from '../../../../../src/app/admin/licenses/page.js'
+// File: D:\allan-music-production\Allan-Music-Production\src\app\admin\products\page.tsx
+import * as entry from '../../../../../src/app/admin/products/page.js'
 import type { ResolvingMetadata, ResolvingViewport } from 'next/dist/lib/metadata/types/metadata-interface.js'
 
-type TEntry = typeof import('../../../../../src/app/admin/licenses/page.js')
+type TEntry = typeof import('../../../../../src/app/admin/products/page.js')
 
 // Check that the entry is a valid entry
 checkFields<Diff<{
