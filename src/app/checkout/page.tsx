@@ -1,324 +1,459 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import { useState, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { useCart } from '@/lib/CartContext'
 import { createClient } from '@/lib/supabase/client'
+import Navbar from '@/components/layout/Navbar'
+import Image from 'next/image'
 
-interface CartItem {
-  id_product: number
-  judul_musik: string
-  harga_dasar: number
-  selectedLicense?: { id_lisensi: number; jenis_lisensi: string; harga_lisensi: number }
-}
-
-const CART_KEY = 'allan_music_cart'
-const fmt = (n: number) => 'Rp ' + Number(n).toLocaleString('id-ID')
-
-const PAYMENT_METHODS = [
-  { id: 'bca', label: 'BCA', detail: '1234567890 a.n. Allan Music Production' },
-  { id: 'bni', label: 'BNI', detail: '0987654321 a.n. Allan Music Production' },
-  { id: 'mandiri', label: 'Mandiri', detail: '1122334455 a.n. Allan Music Production' },
-  { id: 'gopay', label: 'GoPay', detail: '081234567890 a.n. Allan' },
-]
+type UploadStatus = 'idle' | 'uploading' | 'success' | 'error'
+type PaymentMethod = 'transfer' | 'qris'
 
 export default function CheckoutPage() {
-  const [cart, setCart] = useState<CartItem[]>([])
-  const [user, setUser] = useState<any>(null)
-  const [userData, setUserData] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
-  const [step, setStep] = useState<1 | 2 | 3>(1)
-  const [selectedPayment, setSelectedPayment] = useState('bca')
-  const [proofFile, setProofFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [orderId, setOrderId] = useState<number | null>(null)
+  const { items, clearCart, totalPrice } = useCart()
   const router = useRouter()
   const supabase = createClient()
 
-  useEffect(() => {
-    const init = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) { router.push('/auth/login?redirect=/checkout'); return }
-      setUser(user)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris')
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState<UploadStatus>('idle')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
-      // load user detail from DB
-      const { data: uData } = await supabase.from('user').select('*').eq('id_user', user.id).single()
-      setUserData(uData)
+  const fmt = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 
-      // load cart
-      try {
-        const saved = localStorage.getItem(CART_KEY)
-        if (saved) setCart(JSON.parse(saved))
-      } catch {}
-
-      setLoading(false)
+  /* ── File handling ── */
+  const handleFile = (selected: File) => {
+    const allowed = ['image/jpeg', 'image/png', 'application/pdf']
+    if (!allowed.includes(selected.type)) {
+      setErrorMessage('Format tidak didukung. Gunakan JPG, PNG, atau PDF.')
+      return
     }
-    init()
-  }, [])
-
-  const getItemTotal = (item: CartItem) =>
-    item.harga_dasar + (item.selectedLicense?.harga_lisensi || 0)
-
-  const totalHarga = cart.reduce((s, c) => s + getItemTotal(c), 0)
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setProofFile(file)
-    setPreviewUrl(URL.createObjectURL(file))
+    if (selected.size > 5 * 1024 * 1024) {
+      setErrorMessage('Ukuran file melebihi batas 5MB.')
+      return
+    }
+    setErrorMessage('')
+    setFile(selected)
+    setUploadStatus('idle')
+    if (selected.type.startsWith('image/')) {
+      const reader = new FileReader()
+      reader.onload = (e) => setPreview(e.target?.result as string)
+      reader.readAsDataURL(selected)
+    } else {
+      setPreview(null)
+    }
   }
 
+  const onDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    setIsDragging(false)
+    const dropped = e.dataTransfer.files[0]
+    if (dropped) handleFile(dropped)
+  }, [])
+
+  const removeFile = () => {
+    setFile(null)
+    setPreview(null)
+    setUploadStatus('idle')
+    setErrorMessage('')
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  /* ── Submit ── */
   const handleSubmit = async () => {
-    if (!proofFile || !user) return
-    setSubmitting(true)
+    if (!file) {
+      setErrorMessage('Harap upload bukti pembayaran terlebih dahulu.')
+      return
+    }
+    setIsSubmitting(true)
+    setErrorMessage('')
 
     try {
-      // 1. Buat transaksi
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (userError || !user) { router.push('/auth'); return }
+
+      setUploadStatus('uploading')
+      const ext = file.name.split('.').pop()
+      const path = `bukti_${user.id}_${Date.now()}.${ext}`
+
+      const { data: uploadData, error: uploadError } = await supabase.storage
+        .from('payment-proofs')
+        .upload(path, file, { upsert: false })
+
+      if (uploadError) throw new Error('Upload gagal: ' + uploadError.message)
+      setUploadStatus('success')
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('payment-proofs')
+        .getPublicUrl(uploadData.path)
+
       const { data: trx, error: trxError } = await supabase
         .from('transaction')
         .insert({
-          id_user: userData?.id_user || user.id,
+          id_user: user.id,
           tanggal_pesan: new Date().toISOString(),
-          total_harga: totalHarga,
-          status_bayar: 'menunggu_konfirmasi',
-        } as any)
+          total_harga: totalPrice,
+          status_bayar: 'pending',
+        })
         .select()
         .single()
 
-      if (trxError || !trx) throw new Error('Gagal membuat transaksi')
+      if (trxError) throw new Error('Insert transaksi gagal: ' + trxError.message)
 
-      // 2. Insert transaction_detail
-      const details = cart.map(item => ({
-        id_transaksi: trx.id_transaksi,
-        id_product: item.id_product,
-      }))
-      await supabase.from('transaction_detail').insert(details as any)
+      const productNames = items.map(({ product }) => product.name)
+      const { data: dbProducts, error: dbErr } = await supabase
+        .from('products')
+        .select('id, name')
+        .in('name', productNames)
 
-      // 3. Upload bukti bayar ke Storage
-      const ext = proofFile.name.split('.').pop()
-      const fileName = `bukti_${trx.id_transaksi}_${Date.now()}.${ext}`
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from('payment-proofs')
-        .upload(fileName, proofFile, { upsert: true })
+      if (dbErr) throw new Error('Gagal ambil product id: ' + dbErr.message)
 
-      let fileUrl = ''
-      if (!uploadError && uploadData) {
-        const { data: urlData } = supabase.storage.from('payment-proofs').getPublicUrl(fileName)
-        fileUrl = urlData.publicUrl
+      const nameToId: Record<string, string> = {}
+      ;(dbProducts || []).forEach(p => { nameToId[p.name] = p.id })
+
+      const details = items
+        .map(({ product }) => {
+          const product_id = nameToId[product.name]
+          if (!product_id) return null
+          return { id_transaksi: trx.id_transaksi, product_id }
+        })
+        .filter(Boolean)
+
+      if (details.length === 0) {
+        throw new Error('Tidak ada produk yang cocok ditemukan di database (cek nama produk).')
       }
 
-      // 4. Insert payment_proof
-      await supabase.from('payment_proof').insert({
-        id_transaksi: trx.id_transaksi,
-        jalur_file_bukti: fileUrl || fileName,
-      } as any)
+      const { error: detailError } = await supabase
+        .from('transaction_detail')
+        .insert(details)
+      if (detailError) throw new Error('Insert detail gagal: ' + detailError.message)
 
-      // 5. Kosongkan cart
-      localStorage.removeItem(CART_KEY)
-      setOrderId(trx.id_transaksi)
-      setStep(3)
-    } catch (err) {
-      alert('Terjadi kesalahan. Silakan coba lagi.')
+      const { error: proofError } = await supabase
+        .from('payment_proof')
+        .insert({ id_transaksi: trx.id_transaksi, jalur_file_bukti: publicUrl })
+
+      if (proofError) throw new Error('Insert bukti bayar gagal: ' + proofError.message)
+
+      clearCart()
+      router.push('/orders?success=true')
+
+    } catch (err: unknown) {
+      console.error('[CHECKOUT]', err)
+      setUploadStatus('error')
+      setErrorMessage(err instanceof Error ? err.message : 'Terjadi kesalahan. Silakan coba lagi.')
     } finally {
-      setSubmitting(false)
+      setIsSubmitting(false)
     }
   }
 
-  if (loading) {
+  /* ── Empty state ── */
+  if (items.length === 0) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 64 }}>
-        <div style={{ color: 'var(--gray-600)' }}>Memuat...</div>
-      </div>
-    )
-  }
-
-  if (cart.length === 0 && step !== 3) {
-    return (
-      <div style={{ minHeight: '100vh', paddingTop: 64, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>🛒</div>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, marginBottom: 12 }}>Keranjang Kosong</div>
-          <Link href="/products" style={{ color: 'var(--gold)', fontSize: 13 }}>← Kembali ke Produk</Link>
-        </div>
-      </div>
+      <>
+        <Navbar />
+        <main className="co-page">
+          <div className="co-empty">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+            </svg>
+            <h2>Keranjang Kosong</h2>
+            <p>Belum ada produk yang dipilih.</p>
+            <button className="co-btn-primary" onClick={() => router.push('/products')}>Lihat Produk</button>
+          </div>
+        </main>
+        <style jsx>{css}</style>
+      </>
     )
   }
 
   return (
     <>
+      <Navbar />
+      <main className="co-page">
+        <div className="co-container">
+          <h1 className="co-title">Secure Checkout</h1>
 
-      <div className="checkout-page">
-        <div className="checkout-container">
-          <div className="page-title">Checkout</div>
-
-          {/* Steps */}
-          <div className="steps">
-            {[
-              { n: 1, label: 'Ringkasan' },
-              { n: 2, label: 'Pembayaran' },
-              { n: 3, label: 'Konfirmasi' },
-            ].map((s, i) => (
-              <>
-                <div className="step-item" key={s.n}>
-                  <div className={`step-num ${step === s.n ? 'active' : step > s.n ? 'done' : ''}`}>
-                    {step > s.n ? '✓' : s.n}
+          {/* ── Order Summary ── */}
+          <section className="co-card">
+            <h2 className="co-card-title">Order Summary</h2>
+            <div className="co-items">
+              {items.map(({ product }) => (
+                <div key={product.id} className="co-item">
+                  <div className="co-item-left">
+                    <span className="co-item-name">{product.name}</span>
+                    <span className="co-item-sub">License: <span className="co-item-license">Standard License</span></span>
                   </div>
-                  <span className={`step-label ${step === s.n ? 'active' : ''}`}>{s.label}</span>
+                  <span className="co-item-price">{fmt(product.price)}</span>
                 </div>
-                {i < 2 && <div className="step-line" key={`line-${s.n}`} />}
-              </>
-            ))}
-          </div>
-
-          {/* ── STEP 1: Ringkasan Pesanan ── */}
-          {step === 1 && (
-            <div className="checkout-layout">
-              <div className="checkout-main">
-                <div className="section-header"><div className="section-title">Detail Pesanan</div></div>
-                <div className="section-body">
-                  <div style={{ marginBottom: 24 }}>
-                    <div style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--gray-600)', marginBottom: 12 }}>Informasi Pembeli</div>
-                    <div className="info-row"><span className="info-label">Nama</span><span>{userData?.nama || user?.email}</span></div>
-                    <div className="info-row"><span className="info-label">Email</span><span>{user?.email}</span></div>
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--gray-600)', marginBottom: 12 }}>Produk</div>
-                    {cart.map(item => (
-                      <div key={item.id_product} style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid var(--gray-200)', fontSize: 13 }}>
-                        <div>
-                          <div style={{ fontWeight: 500 }}>{item.judul_musik}</div>
-                          {item.selectedLicense && (
-                            <div style={{ fontSize: 11, color: 'var(--gray-600)', marginTop: 3 }}>
-                              Lisensi: {item.selectedLicense.jenis_lisensi}
-                            </div>
-                          )}
-                        </div>
-                        <div style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>{fmt(getItemTotal(item))}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button className="btn-next" onClick={() => setStep(2)}>Lanjut ke Pembayaran →</button>
-                  <Link href="/cart" style={{ display: 'block', textAlign: 'center', fontSize: 12, color: 'var(--gray-600)', marginTop: 12, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                    ← Kembali ke Keranjang
-                  </Link>
-                </div>
-              </div>
-
-              {/* Sidebar */}
-              <div className="order-summary">
-                <div className="summary-title">Ringkasan</div>
-                {cart.map(item => (
-                  <div key={item.id_product} className="summary-row">
-                    <span>{item.judul_musik}</span>
-                    <span>{fmt(getItemTotal(item))}</span>
-                  </div>
-                ))}
-                <div className="summary-total">
-                  <span>Total</span>
-                  <span>{fmt(totalHarga)}</span>
-                </div>
-              </div>
+              ))}
             </div>
-          )}
+            <div className="co-total-row">
+              <span className="co-total-label">Total</span>
+              <span className="co-total-amount">{fmt(totalPrice)}</span>
+            </div>
+          </section>
 
-          {/* ── STEP 2: Upload Bukti Bayar ── */}
-          {step === 2 && (
-            <div className="checkout-layout">
+          {/* ── Pilih Metode Pembayaran ── */}
+          <section className="co-card">
+            <h2 className="co-card-title">Metode Pembayaran</h2>
+            <div className="co-method-tabs">
+              <button
+                className={`co-method-tab${paymentMethod === 'qris' ? ' active' : ''}`}
+                onClick={() => setPaymentMethod('qris')}
+              >
+                <span className="co-method-icon">📱</span>
+                <span>QRIS</span>
+              </button>
+              <button
+                className={`co-method-tab${paymentMethod === 'transfer' ? ' active' : ''}`}
+                onClick={() => setPaymentMethod('transfer')}
+              >
+                <span className="co-method-icon">🏦</span>
+                <span>Transfer Bank</span>
+              </button>
+            </div>
+
+            {/* QRIS */}
+            {paymentMethod === 'qris' && (
+              <div className="co-qris-section">
+                <div className="co-qris-info">
+                  <p className="co-qris-name">Allan Music Production, CNDSR</p>
+                  <p className="co-qris-nmid">NMID: ID1026538725668</p>
+                </div>
+                <div className="co-qris-wrap">
+                  <Image
+                    src="/QRIS_allan_music.jpeg"
+                    alt="QRIS Allan Music Production"
+                    width={280}
+                    height={380}
+                    className="co-qris-img"
+                    priority
+                  />
+                </div>
+                <div className="co-qris-steps">
+                  <div className="co-step"><span className="co-step-num">1</span><span>Buka aplikasi e-wallet atau m-banking kamu</span></div>
+                  <div className="co-step"><span className="co-step-num">2</span><span>Pilih menu Scan / Bayar QRIS</span></div>
+                  <div className="co-step"><span className="co-step-num">3</span><span>Scan QR di atas dan masukkan nominal <strong>{fmt(totalPrice)}</strong></span></div>
+                  <div className="co-step"><span className="co-step-num">4</span><span>Screenshot bukti pembayaran dan upload di bawah</span></div>
+                </div>
+                <div className="co-notice">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  Pastikan nominal transfer tepat <strong>{fmt(totalPrice)}</strong> agar pesanan lebih cepat diverifikasi.
+                </div>
+              </div>
+            )}
+
+            {/* Transfer Bank */}
+            {paymentMethod === 'transfer' && (
               <div>
-                {/* Pilih metode bayar */}
-                <div className="checkout-main" style={{ marginBottom: 20 }}>
-                  <div className="section-header"><div className="section-title">Metode Pembayaran</div></div>
-                  <div className="section-body">
-                    <p style={{ fontSize: 13, color: 'var(--gray-600)', marginBottom: 16, lineHeight: 1.7 }}>
-                      Transfer ke salah satu rekening berikut, kemudian upload bukti pembayaran di bawah.
-                    </p>
-                    {PAYMENT_METHODS.map(pm => (
-                      <div
-                        key={pm.id}
-                        className={`payment-option ${selectedPayment === pm.id ? 'selected' : ''}`}
-                        onClick={() => setSelectedPayment(pm.id)}
-                      >
-                        <div className={`payment-radio ${selectedPayment === pm.id ? 'selected' : ''}`} />
-                        <div>
-                          <div className="payment-name">{pm.label}</div>
-                          <div className="payment-detail">{pm.detail}</div>
-                        </div>
-                      </div>
-                    ))}
+                <div className="co-bank-box">
+                  <div className="co-bank-row">
+                    <span className="co-bank-label">Bank</span>
+                    <span className="co-bank-value">Belum Tersedia</span>
+                  </div>
+                  <div className="co-bank-row">
+                    <span className="co-bank-label">No. Rekening</span>
+                    <span className="co-bank-value co-mono">Belum Tersedia</span>
+                  </div>
+                  <div className="co-bank-row">
+                    <span className="co-bank-label">Atas Nama</span>
+                    <span className="co-bank-value">Belum Tersedia</span>
                   </div>
                 </div>
-
-                {/* Upload bukti */}
-                <div className="checkout-main">
-                  <div className="section-header"><div className="section-title">Upload Bukti Pembayaran</div></div>
-                  <div className="section-body">
-                    {!proofFile ? (
-                      <div className="proof-drop">
-                        <input type="file" accept="image/*,.pdf" onChange={handleFileChange} />
-                        <div className="proof-icon">📎</div>
-                        <div className="proof-label">
-                          <strong>Klik untuk upload</strong> atau drag & drop<br />
-                          PNG, JPG, PDF maksimal 5MB
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="proof-preview">
-                        {previewUrl && <img src={previewUrl} alt="Preview bukti bayar" />}
-                        <div className="proof-name">{proofFile.name}</div>
-                        <button className="btn-change" onClick={() => { setProofFile(null); setPreviewUrl('') }}>
-                          Ganti File
-                        </button>
-                      </div>
-                    )}
-
-                    <button
-                      className="btn-next"
-                      disabled={!proofFile || submitting}
-                      onClick={handleSubmit}
-                    >
-                      {submitting ? 'Memproses...' : 'Konfirmasi Pesanan'}
-                    </button>
-                    <button className="btn-back" onClick={() => setStep(1)}>← Kembali</button>
-                  </div>
+                <div className="co-notice" style={{ marginTop: 16 }}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  Transfer tepat <strong>{fmt(totalPrice)}</strong> agar pesanan lebih cepat diverifikasi.
                 </div>
               </div>
+            )}
+          </section>
 
-              {/* Sidebar */}
-              <div className="order-summary">
-                <div className="summary-title">Ringkasan</div>
-                {cart.map(item => (
-                  <div key={item.id_product} className="summary-row">
-                    <span>{item.judul_musik}</span>
-                    <span>{fmt(getItemTotal(item))}</span>
+          {/* ── Upload Bukti ── */}
+          <section className="co-card">
+            <h2 className="co-card-title">Upload Bukti Pembayaran</h2>
+            <p className="co-mandatory">* Wajib — Upload screenshot/foto bukti pembayaran untuk melanjutkan</p>
+
+            {!file ? (
+              <div
+                className={`co-dropzone${isDragging ? ' dragging' : ''}`}
+                onDrop={onDrop}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
+                onDragLeave={() => setIsDragging(false)}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="co-drop-icon">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <p className="co-drop-text">Drag and drop bukti pembayaran di sini</p>
+                <span className="co-drop-or">atau</span>
+                <button type="button" className="co-btn-primary co-btn-browse">Pilih File</button>
+                <p className="co-drop-hint">JPG, PNG, PDF (Maks. 5MB)</p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.pdf"
+                  style={{ display: 'none' }}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f) }}
+                />
+              </div>
+            ) : (
+              <div className="co-file-box">
+                {preview && <img src={preview} alt="Preview" className="co-img-preview" />}
+                {!preview && (
+                  <div className="co-pdf-icon">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                      <polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    <span>{file.name}</span>
                   </div>
-                ))}
-                <div className="summary-total">
-                  <span>Total</span>
-                  <span>{fmt(totalHarga)}</span>
+                )}
+                <div className="co-file-meta">
+                  <span className="co-file-name">{file.name}</span>
+                  <span className="co-file-size">{(file.size / 1024 / 1024).toFixed(2)} MB</span>
+                  {uploadStatus === 'success'   && <span className="co-badge co-badge-ok">✓ Terupload</span>}
+                  {uploadStatus === 'uploading' && <span className="co-badge co-badge-up">Mengupload…</span>}
+                  {uploadStatus === 'error'     && <span className="co-badge co-badge-err">Gagal</span>}
                 </div>
+                <button type="button" className="co-btn-remove" onClick={removeFile}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                  Ganti File
+                </button>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* ── STEP 3: Sukses ── */}
-          {step === 3 && (
-            <div className="success-box">
-              <div className="success-icon">🎉</div>
-              <div className="success-title">Pesanan Diterima!</div>
-              {orderId && <div className="success-id">ID Transaksi: <strong>#{orderId}</strong></div>}
-              <div className="success-msg">
-                Terima kasih atas pembelian Anda. Bukti pembayaran sudah kami terima dan sedang dalam proses verifikasi.
-                Anda akan mendapat konfirmasi melalui email setelah pembayaran dikonfirmasi.
+            {errorMessage && (
+              <div className="co-error">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                {errorMessage}
               </div>
-              <Link href="/orders" className="btn-orders">Lihat Pesanan Saya</Link>
-              <Link href="/" className="btn-home">Kembali ke Beranda</Link>
-            </div>
-          )}
+            )}
+          </section>
+
+          {/* ── Actions ── */}
+          <div className="co-actions">
+            <button className="co-btn-submit" onClick={handleSubmit} disabled={isSubmitting || !file}>
+              {isSubmitting ? (
+                <><span className="co-spinner" /> Memproses Pesanan…</>
+              ) : (
+                'Konfirmasi Pembayaran'
+              )}
+            </button>
+            <button className="co-btn-back" onClick={() => router.back()} disabled={isSubmitting}>
+              Kembali ke Keranjang
+            </button>
+          </div>
         </div>
-      </div>
+      </main>
+      <style jsx>{css}</style>
     </>
   )
 }
+
+const css = `
+  .co-page { min-height: 100vh; padding: 80px 16px 60px; background: #f9f9f9; }
+  .co-container { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .co-title { font-size: 1.75rem; font-weight: 600; color: #0D0D0D; margin: 0 0 4px; font-family: var(--font-display); }
+
+  .co-card { background: #fff; border-radius: 4px; padding: 24px 28px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 16px; }
+  .co-card-title { font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #888; margin: 0; }
+
+  .co-items { display: flex; flex-direction: column; gap: 12px; }
+  .co-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f3f4f6; }
+  .co-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .co-item-left { display: flex; flex-direction: column; gap: 3px; }
+  .co-item-name { font-size: 0.9rem; font-weight: 500; color: #0D0D0D; }
+  .co-item-sub  { font-size: 0.74rem; color: #999; }
+  .co-item-license { color: #d97706; font-weight: 500; }
+  .co-item-price { font-size: 0.9rem; font-weight: 600; color: #0D0D0D; white-space: nowrap; }
+  .co-total-row { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 2px solid #0D0D0D; }
+  .co-total-label { font-size: 0.85rem; font-weight: 600; color: #0D0D0D; text-transform: uppercase; letter-spacing: 0.05em; }
+  .co-total-amount { font-size: 1.2rem; font-weight: 700; color: #0D0D0D; font-family: var(--font-display); }
+
+  /* Method tabs */
+  .co-method-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .co-method-tab { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 16px; border: 2px solid #e5e7eb; border-radius: 4px; background: #fff; font-size: 0.85rem; font-weight: 500; color: #666; cursor: pointer; transition: all 0.2s; font-family: inherit; }
+  .co-method-tab:hover { border-color: #0D0D0D; color: #0D0D0D; }
+  .co-method-tab.active { border-color: #0D0D0D; background: #0D0D0D; color: #fff; }
+  .co-method-icon { font-size: 1.1rem; }
+
+  /* QRIS */
+  .co-qris-section { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .co-qris-info { text-align: center; }
+  .co-qris-name { font-size: 0.95rem; font-weight: 600; color: #0D0D0D; margin: 0 0 2px; }
+  .co-qris-nmid { font-size: 0.75rem; color: #888; margin: 0; letter-spacing: 0.05em; }
+  .co-qris-wrap { border: 1px solid #e5e7eb; border-radius: 4px; padding: 12px; background: #fff; }
+  .co-qris-img { display: block; width: 280px; height: auto; }
+  .co-qris-steps { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .co-step { display: flex; align-items: flex-start; gap: 12px; font-size: 0.83rem; color: #555; line-height: 1.5; }
+  .co-step-num { width: 22px; height: 22px; border-radius: 50%; background: #0D0D0D; color: #fff; font-size: 0.72rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+
+  /* Bank */
+  .co-bank-box { display: flex; flex-direction: column; gap: 0; }
+  .co-bank-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+  .co-bank-row:last-child { border-bottom: none; }
+  .co-bank-label { font-size: 0.78rem; color: #888; }
+  .co-bank-value { font-size: 0.92rem; color: #0D0D0D; font-weight: 500; }
+  .co-mono { font-family: 'Courier New', monospace; letter-spacing: 0.1em; }
+
+  .co-notice { display: flex; align-items: flex-start; gap: 8px; font-size: 0.8rem; color: #666; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 10px 14px; line-height: 1.5; width: 100%; box-sizing: border-box; }
+  .co-notice svg { flex-shrink: 0; margin-top: 1px; color: #d97706; }
+
+  .co-mandatory { font-size: 0.8rem; color: #dc2626; margin: -10px 0 0; }
+
+  .co-dropzone { border: 2px dashed #d1d5db; border-radius: 4px; padding: 48px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; background: #fafafa; transition: border-color 0.2s, background 0.2s; text-align: center; }
+  .co-dropzone:hover, .co-dropzone.dragging { border-color: #0D0D0D; background: #f0f0f0; }
+  .co-drop-icon { color: #b0b0b0; margin-bottom: 4px; }
+  .co-drop-text { font-size: 0.88rem; color: #555; margin: 0; }
+  .co-drop-or   { font-size: 0.78rem; color: #bbb; }
+  .co-drop-hint { font-size: 0.73rem; color: #bbb; margin: 0; }
+  .co-btn-browse { padding: 10px 24px; font-size: 0.82rem; }
+
+  .co-file-box { border: 1px solid #e5e7eb; border-radius: 4px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .co-img-preview { width: 100%; max-height: 200px; object-fit: contain; border-radius: 2px; background: #f3f4f6; }
+  .co-pdf-icon { display: flex; align-items: center; gap: 10px; padding: 14px; background: #f3f4f6; border-radius: 2px; color: #555; font-size: 0.85rem; }
+  .co-file-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .co-file-name { font-size: 0.83rem; color: #0D0D0D; font-weight: 500; }
+  .co-file-size { font-size: 0.76rem; color: #999; }
+  .co-badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 20px; font-weight: 500; }
+  .co-badge-ok  { background: #dcfce7; color: #16a34a; }
+  .co-badge-up  { background: #dbeafe; color: #2563eb; }
+  .co-badge-err { background: #fee2e2; color: #dc2626; }
+  .co-btn-remove { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #dc2626; background: none; border: 1px solid #fca5a5; border-radius: 4px; padding: 5px 12px; cursor: pointer; width: fit-content; transition: background 0.15s; }
+  .co-btn-remove:hover { background: #fef2f2; }
+
+  .co-error { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 10px 14px; background: #fef2f2; border: 1px solid #fca5a5; border-radius: 4px; font-size: 0.8rem; color: #dc2626; }
+
+  .co-actions { display: flex; flex-direction: column; gap: 10px; }
+  .co-btn-primary { background: #0D0D0D; color: #fff; border: none; border-radius: 4px; padding: 12px 24px; font-size: 0.82rem; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; transition: background 0.2s; font-family: inherit; }
+  .co-btn-primary:hover { background: #333; }
+  .co-btn-submit { width: 100%; background: #0D0D0D; color: #fff; border: none; border-radius: 4px; padding: 16px; font-size: 0.88rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; transition: background 0.2s, opacity 0.2s; display: flex; align-items: center; justify-content: center; gap: 10px; font-family: inherit; }
+  .co-btn-submit:hover:not(:disabled) { background: #333; }
+  .co-btn-submit:disabled { opacity: 0.45; cursor: not-allowed; }
+  .co-btn-back { width: 100%; background: transparent; color: #666; border: 1px solid #d1d5db; border-radius: 4px; padding: 14px; font-size: 0.82rem; letter-spacing: 0.04em; cursor: pointer; transition: all 0.2s; font-family: inherit; }
+  .co-btn-back:hover:not(:disabled) { border-color: #0D0D0D; color: #0D0D0D; }
+
+  .co-spinner { width: 15px; height: 15px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: co-spin 0.7s linear infinite; flex-shrink: 0; }
+  @keyframes co-spin { to { transform: rotate(360deg); } }
+
+  .co-empty { max-width: 320px; margin: 100px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; color: #aaa; }
+  .co-empty h2 { font-size: 1.1rem; color: #0D0D0D; margin: 0; font-weight: 500; }
+  .co-empty p  { font-size: 0.85rem; margin: 0; }
+
+  @media (max-width: 640px) {
+    .co-page { padding: 28px 12px 60px; }
+    .co-card { padding: 20px 18px; }
+    .co-title { font-size: 1.5rem; }
+    .co-qris-img { width: 100%; max-width: 280px; }
+  }
+`

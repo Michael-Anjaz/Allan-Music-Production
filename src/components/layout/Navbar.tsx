@@ -123,9 +123,9 @@ export default function Navbar() {
             <li><Link href="/" onClick={() => setMenuOpen(false)} style={{ color: dark ? '#FAFAF8' : '' }}>Home</Link></li>
             <li><Link href="/products" onClick={() => setMenuOpen(false)} style={{ color: dark ? '#FAFAF8' : '' }}>Products</Link></li>
             <li><Link href="/about" onClick={() => setMenuOpen(false)} style={{ color: dark ? '#FAFAF8' : '' }}>About Us</Link></li>
-            {user && (
+            {/* {user && (
               <li><Link href="/orders" onClick={() => setMenuOpen(false)} style={{ color: dark ? '#FAFAF8' : '' }}>Pesanan</Link></li>
-            )}
+            )} */}
           </ul>
 
           {/* Cart Icon */}
@@ -187,9 +187,6 @@ export default function Navbar() {
                   </div>
                   <Link href="/orders" className="user-dropdown-item" onClick={() => setUserMenuOpen(false)}>
                     📦 Pesanan Saya
-                  </Link>
-                  <Link href="/cart" className="user-dropdown-item" onClick={() => setUserMenuOpen(false)}>
-                    🛒 Keranjang
                   </Link>
                   <div className="user-dropdown-divider" />
                   <button className="user-dropdown-item danger" onClick={handleLogout}>
