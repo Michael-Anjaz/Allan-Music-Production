@@ -76,8 +76,8 @@ export default function AdminTransactionsPage() {
     }
 
     // Ambil nama produk secara terpisah (tabel products, PK = id, UUID)
-    const productIds = [...new Set((data || [])
-      .flatMap(t => (t.transaction_detail || []).map((d: { product_id: string }) => d.product_id)))]
+    const productIds = Array.from(new Set((data || [])
+      .flatMap(t => (t.transaction_detail || []).map((d: { product_id: string }) => d.product_id))))
 
     if (productIds.length > 0) {
       const { data: products, error: prodErr } = await supabase
