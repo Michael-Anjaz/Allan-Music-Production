@@ -76,7 +76,9 @@ export default function OrdersPage() {
 
   useEffect(() => { load() }, [])
 
+  // ⬇️ TAMBAHAN: handler download master file
   const handleDownload = async (orderId: string) => {
+    console.log('orderId:', orderId, '| length:', orderId.length)
     setDownloadingId(orderId)
     setDownloadErr('')
 
@@ -92,9 +94,10 @@ export default function OrdersPage() {
         throw new Error(data.error || 'Download failed')
       }
 
+      // Trigger download
       const link = document.createElement('a')
       link.href = data.downloadUrl
-      link.download = `master-file-${orderId.slice(0, 8)}.mp3`  // ⬅️ NAMA FILE
+      link.download = `master-file-${orderId.slice(0, 8)}.zip`
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)

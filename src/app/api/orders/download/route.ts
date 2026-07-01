@@ -8,14 +8,19 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { orderId } = body
 
+    console.log('=== DOWNLOAD API START ===')
+    console.log('orderId:', orderId)
+
     if (!orderId) {
       return NextResponse.json({ error: 'Order ID required' }, { status: 400 })
     }
 
     // 1. Cek user yang login
     const { data: { user }, error: authError } = await supabase.auth.getUser()
+    console.log('Auth result:', { userId: user?.id, authError: authError?.message })
+
     if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized', detail: authError?.message }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
     // 2. Cek apakah user adalah admin
@@ -26,95 +31,82 @@ export async function POST(request: Request) {
       .single()
 
     const isAdmin = userData?.peran === 'admin'
+    console.log('User check:', { userId: user.id, isAdmin, peran: userData?.peran })
 
-    // 3. Ambil data order - TANPA JOIN dulu buat test
+    // 3. Ambil data order
+    console.log('Querying order with ID:', orderId)
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, status, user_id')
+      .select(`
+        id,
+        status,
+        user_id,
+        order_items (
+          product_id,
+          products:product_id (
+            master_url
+          )
+        )
+      `)
       .eq('id', orderId)
       .single()
 
+    console.log('Order query result:', { 
+      orderFound: !!order, 
+      orderError: orderError?.message,
+      orderErrorCode: orderError?.code,
+      orderData: order 
+    })
+
     if (orderError || !order) {
-      return NextResponse.json({ 
-        error: 'Order not found', 
-        detail: orderError?.message,
-        code: orderError?.code,
-        hint: orderError?.hint,
-        orderId: orderId
-      }, { status: 404 })
+      console.error('Order not found. Error:', orderError)
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
 
     // 4. Validasi: hanya owner atau admin
     if (order.user_id !== user.id && !isAdmin) {
-      return NextResponse.json({ 
-        error: 'Forbidden',
-        yourUserId: user.id,
-        orderUserId: order.user_id,
-        isAdmin
-      }, { status: 403 })
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     // 5. Validasi: status harus "completed"
     if (order.status !== 'completed') {
       return NextResponse.json(
-        { error: 'Order not completed yet', status: order.status },
+        { error: 'Order not completed yet' },
         { status: 400 }
       )
     }
 
-    // 6. Ambil order_items + products
-    const { data: orderItems, error: itemsError } = await supabase
-      .from('order_items')
-      .select('product_id')
-      .eq('order_id', orderId)
-
-    if (itemsError || !orderItems || orderItems.length === 0) {
+    // 6. Ambil master_url dari produk
+    const masterUrl = order.order_items?.[0]?.products?.[0]?.master_url
+    if (!masterUrl) {
       return NextResponse.json(
-        { error: 'No order items found', detail: itemsError?.message },
+        { error: 'Master file not available' },
         { status: 404 }
       )
     }
 
-    const productId = orderItems[0].product_id
-
-    const { data: product, error: productError } = await supabase
-      .from('products')
-      .select('master_url')
-      .eq('id', productId)
-      .single()
-
-    if (productError || !product || !product.master_url) {
-      return NextResponse.json(
-        { error: 'Master file not available', detail: productError?.message },
-        { status: 404 }
-      )
-    }
-
-    // 7. Generate signed URL
+    // 7. Generate signed URL (expires in 5 minutes = 300 detik)
     const { data: signedUrl, error: signedError } = await supabase
       .storage
       .from('master-files')
-      .createSignedUrl(product.master_url, 300)
+      .createSignedUrl(masterUrl, 300)
 
     if (signedError || !signedUrl) {
       return NextResponse.json(
-        { error: 'Failed to generate download link', detail: signedError?.message },
+        { error: 'Failed to generate download link' },
         { status: 500 }
       )
     }
 
-    // ⬇️ TAMBAH INI: tambah parameter download ke URL
-    const downloadUrl = new URL(signedUrl.signedUrl)
-    downloadUrl.searchParams.set('download', 'true')
-
     return NextResponse.json({ 
-      downloadUrl: downloadUrl.toString(),
+      downloadUrl: signedUrl.signedUrl,
       expiresIn: 300 
     })
 
   } catch (error) {
+    console.error('=== DOWNLOAD API ERROR ===', error)
     return NextResponse.json(
-      { error: 'Internal server error', detail: error instanceof Error ? error.message : String(error) },
+      { error: 'Internal server error' },
       { status: 500 }
     )
   }
