@@ -10,12 +10,36 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter()
   const supabase = createClient()
   const [userEmail, setUserEmail] = useState('')
+  const [checking, setChecking] = useState(true)
+  const [isAdmin, setIsAdmin] = useState(false)
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) setUserEmail(data.user.email || '')
-    })
-  }, [])
+    if (pathname === '/admin/login') { setChecking(false); return }
+
+    const checkAccess = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+
+      if (!user) { router.replace('/admin/login'); return }
+
+      const { data: profile, error } = await supabase
+        .from('user')
+        .select('peran')
+        .eq('id_user', user.id)
+        .single()
+
+      if (error || profile?.peran !== 'admin') {
+        await supabase.auth.signOut()
+        router.replace('/admin/login')
+        return
+      }
+
+      setUserEmail(user.email || '')
+      setIsAdmin(true)
+      setChecking(false)
+    }
+
+    checkAccess()
+  }, [pathname])
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -23,6 +47,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   if (pathname === '/admin/login') return <>{children}</>
+
+  // Tampilkan loading polos selagi role diverifikasi — jangan render
+  // konten admin sebelum yakin user ini benar-benar admin.
+  if (checking || !isAdmin) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-600)' }}>
+        Memeriksa akses...
+      </div>
+    )
+  }
 
   const navItems = [
     { href: '/admin/dashboard', label: 'Dashboard', icon: '📊' },
