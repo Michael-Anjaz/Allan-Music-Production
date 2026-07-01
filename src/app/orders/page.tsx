@@ -76,7 +76,6 @@ export default function OrdersPage() {
 
   useEffect(() => { load() }, [])
 
-  // ⬇️ TAMBAHAN: handler download master file
   const handleDownload = async (orderId: string) => {
     setDownloadingId(orderId)
     setDownloadErr('')
@@ -93,11 +92,9 @@ export default function OrdersPage() {
         throw new Error(data.error || 'Download failed')
       }
 
-      // Buat link dengan download attribute
       const link = document.createElement('a')
       link.href = data.downloadUrl
-      link.download = `master-file-${orderId.slice(0, 8)}.mp3`  // ⬅️ TAMBAH INI
-      link.target = '_blank'  // ⬅️ TAMBAH INI
+      link.download = `master-file-${orderId.slice(0, 8)}.mp3`  // ⬅️ NAMA FILE
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
