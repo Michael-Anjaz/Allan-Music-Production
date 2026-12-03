@@ -43,7 +43,7 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
   padding: 0 48px;
   overflow: hidden;
-  background: url('/background1.png') center/cover no-repeat;
+  background: url('/background_baru.png') center/cover no-repeat;
   background-size: 120%;
 }
 .hero-tag { font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gray-200); font-weight: 500; margin-bottom: 20px; }

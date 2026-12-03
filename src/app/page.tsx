@@ -174,7 +174,7 @@ export default function HomePage() {
         <div className="about-split">
           <div className="about-img-col">
             <img
-            src="/background1.png"
+            src="/background_baru.png"
             alt="about"
             style={{
               position: 'absolute',
